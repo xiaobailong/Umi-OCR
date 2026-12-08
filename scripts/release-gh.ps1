@@ -101,11 +101,31 @@ if (Test-Path $About) {
     $ver = "$($json.version.major).$($json.version.minor).$($json.version.patch)"
 }
 $date = Get-Date -Format 'yyyyMMdd'
+
+# 从产物插件目录推断 OCR 引擎，包名与标题都带上引擎标识，避免与另一种引擎混淆
+$EngineName = 'Paddle'
+$EngineDesc = 'PaddleOCR-json'
+$pluginDir = Join-Path $AppDir 'UmiOCR-data/plugins'
+if (Test-Path $pluginDir) {
+    $plug = Get-ChildItem $pluginDir -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($plug) {
+        if ($plug.Name -match 'Rapid') {
+            $EngineName = 'Rapid'
+            $EngineDesc = 'RapidOCR-json'
+        } elseif ($plug.Name -match 'Paddle') {
+            $EngineName = 'Paddle'
+            $EngineDesc = 'PaddleOCR-json'
+        }
+    }
+}
+
 if (-not $Tag) { $Tag = "v$ver-custom.$date" }
-if (-not $Title) { $Title = "Umi-OCR v$ver 自定义构建 $date" }
+if (-not $Title) { $Title = "Umi-OCR v$ver 自定义构建 $date（$EngineName 版）" }
 if (-not $Notes) {
     $Notes = @"
 Umi-OCR v$ver 自定义构建（$date）
+
+OCR 引擎：$EngineDesc（$EngineName 版）
 
 基于 hiroi-sora/Umi-OCR v$ver 源码，改动：
 - 主窗口按屏幕分辨率自适应尺寸，限制最大占屏比例，不会铺满屏幕
@@ -115,7 +135,7 @@ Umi-OCR v$ver 自定义构建（$date）
 解压后双击 Umi-OCR.exe 即可运行（绿色版，无需安装）。
 "@
 }
-Write-Ok "版本：$ver    标签：$Tag"
+Write-Ok "版本：$ver    引擎：$EngineDesc    标签：$Tag"
 
 if (-not $Repo) {
     Push-Location $Root
@@ -131,7 +151,7 @@ if (-not $Repo) {
 Write-Ok "目标仓库：$Repo"
 
 # ============================ 2. 打包 ============================
-$Asset = Join-Path $DistDir "Umi-OCR_v${ver}_custom_${date}.7z"
+$Asset = Join-Path $DistDir "Umi-OCR_${EngineName}_v${ver}_custom_${date}.7z"
 
 if ($SkipPack) {
     Write-Step "跳过打包，使用已有压缩包"

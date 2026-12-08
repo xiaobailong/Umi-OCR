@@ -39,10 +39,16 @@
 .PARAMETER ReleaseForce
     推包时若 tag 已存在，覆盖上传资产。
 
+.PARAMETER InstallTo
+    构建完成后把产物覆盖部署到指定目录（如日常使用的
+    D:\Tools\DailyToolSoftware\OCR\Umi-OCR_Paddle）。
+    只覆盖文件，不删除目标目录原有的 .settings 配置与插件缓存。
+
 .EXAMPLE
     .\scripts\build.ps1 -Proxy http://127.0.0.1:7897
     .\scripts\build.ps1 -Engine rapid -Clean
     .\scripts\build.ps1 -Bump patch                      # 2.1.5 -> 2.1.6 后构建
+    .\scripts\build.ps1 -InstallTo 'D:\Tools\DailyToolSoftware\OCR\Umi-OCR_Paddle'
     .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release          # 自动 patch 自增并推包
     .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release -Bump minor
 
@@ -60,7 +66,8 @@ param(
     [switch]$Release,
     [string]$ReleaseTag = '',
     [string]$ReleaseRepo = '',
-    [switch]$ReleaseForce
+    [switch]$ReleaseForce,
+    [string]$InstallTo = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -308,13 +315,34 @@ if ($failed.Count -gt 0) {
 }
 
 $totalMB = [math]::Round(((Get-ChildItem $AppDir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
+$engineDesc = if ($Engine -eq 'paddle') { 'PaddleOCR-json（Paddle 版）' } else { 'RapidOCR-json（Rapid 版）' }
 Write-Step "构建完成"
 Write-Host "    产物目录：$AppDir"
 Write-Host "    可执行文件：$ExePath"
-Write-Host "    引擎：$Engine    总大小：$totalMB MB"
+Write-Host "    引擎：$engineDesc    总大小：$totalMB MB"
 Write-Host ""
 Write-Host "    双击 Umi-OCR.exe 即可运行。" -ForegroundColor Yellow
 Write-Host ""
+
+# ============================ 4.5 部署到指定目录（可选） ============================
+if ($InstallTo) {
+    Write-Step "部署到 $InstallTo"
+    if (-not (Test-Path $InstallTo)) { throw "目标目录不存在：$InstallTo" }
+    # 结束目标目录内正在运行的实例
+    Get-CimInstance Win32_Process -Filter "Name='Umi-OCR.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($InstallTo, 'OrdinalIgnoreCase') } |
+        ForEach-Object {
+            Write-Host "    结束运行中的实例：$($_.ProcessId)"
+            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+    Start-Sleep -Milliseconds 500
+    # 覆盖复制，不删除目标目录已有的配置文件与插件缓存
+    & robocopy $AppDir $InstallTo /E /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "部署失败（robocopy $LASTEXITCODE）" }
+    Write-Ok "已部署到：$InstallTo"
+    Write-Host "    提示：目标目录原有的 .settings（窗口位置等配置）与插件缓存会被保留。" -ForegroundColor Yellow
+    Write-Host ""
+}
 
 # ============================ 5. 推送到 GitHub Release（可选） ============================
 if ($Release) {
