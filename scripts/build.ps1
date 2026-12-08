@@ -42,7 +42,10 @@
 .PARAMETER InstallTo
     构建完成后把产物覆盖部署到指定目录（如日常使用的
     D:\Tools\DailyToolSoftware\OCR\Umi-OCR_Paddle）。
-    只覆盖文件，不删除目标目录原有的 .settings 配置与插件缓存。
+    - 自动结束目标目录内运行的实例（含 OCR 引擎进程）
+    - 保留目标目录原有的 .settings / .pre_settings / themes.json 个性化配置
+    - 插件目录名自动对齐配置里的 ocr.api（如 win7_x64_PaddleOCR-json_v141 -> win7_x64_PaddleOCR-json）
+    - 不删除目标目录里用户额外添加的文件
 
 .PARAMETER NoPack
     跳过打包。默认构建完成后会自动打成 7z 放到项目根目录
@@ -335,19 +338,61 @@ Write-Host ""
 if ($InstallTo) {
     Write-Step "部署到 $InstallTo"
     if (-not (Test-Path $InstallTo)) { throw "目标目录不存在：$InstallTo" }
-    # 结束目标目录内正在运行的实例
-    Get-CimInstance Win32_Process -Filter "Name='Umi-OCR.exe'" -ErrorAction SilentlyContinue |
+    $installData = Join-Path $InstallTo 'UmiOCR-data'
+
+    # 结束目标目录内正在运行的实例（含 OCR 引擎进程，否则插件 dll 被锁）
+    Get-CimInstance Win32_Process -Filter "Name='Umi-OCR.exe' OR Name='PaddleOCR-json.exe' OR Name='RapidOCR-json.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($InstallTo, 'OrdinalIgnoreCase') } |
         ForEach-Object {
-            Write-Host "    结束运行中的实例：$($_.ProcessId)"
+            Write-Host "    结束运行中的实例：$($_.ProcessId)  $($_.Name)"
             Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
         }
-    Start-Sleep -Milliseconds 500
-    # 覆盖复制，不删除目标目录已有的配置文件与插件缓存
-    & robocopy $AppDir $InstallTo /E /NFL /NDL /NJH /NJS /NP | Out-Null
+    Start-Sleep -Milliseconds 800
+
+    # 覆盖复制：排除运行期配置与日志，避免覆盖用户的个性化设置
+    & robocopy $AppDir $InstallTo /E /NFL /NDL /NJH /NJS /NP `
+        /XF '.settings' '.pre_settings' 'themes.json' `
+        /XD 'logs' 'temp' 'temp_doc' | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "部署失败（robocopy $LASTEXITCODE）" }
+    Write-Ok "程序本体已覆盖部署（保留 .settings 等个性化配置）"
+
+    # 插件目录名与用户配置里的 ocr.api 对齐：
+    # 例如配置是 win7_x64_PaddleOCR-json，而新包目录是 win7_x64_PaddleOCR-json_v141，
+    # 直接部署会导致找不到插件、插件参数（线程数等）失效，这里自动改名。
+    $settingsPath = Join-Path $installData '.settings'
+    $pluginRoot = Join-Path $installData 'plugins'
+    if ((Test-Path $settingsPath) -and (Test-Path $pluginRoot)) {
+        $apiMatch = [regex]::Match((Get-Content $settingsPath -Raw -Encoding UTF8), '(?m)^ocr\.api=(.+?)\s*$')
+        if ($apiMatch.Success) {
+            $api = $apiMatch.Groups[1].Value.Trim()
+            $exactDir = Join-Path $pluginRoot $api
+            $newerDir = Get-ChildItem $pluginRoot -Directory -ErrorAction SilentlyContinue |
+                        Where-Object { $_.Name -like "$api*" -and $_.Name -ne $api } |
+                        Select-Object -First 1
+            if ($newerDir) {
+                if (Test-Path $exactDir) {
+                    try { Remove-Item $exactDir -Recurse -Force -ErrorAction Stop }
+                    catch { Write-Host "    [警告] 旧插件目录删除失败：$($_.Exception.Message)" -ForegroundColor Yellow }
+                }
+                if (-not (Test-Path $exactDir)) {
+                    Rename-Item -Path $newerDir.FullName -NewName $api
+                    Write-Ok "插件目录已对齐配置：$($newerDir.Name) -> $api"
+                }
+            } elseif (Test-Path $exactDir) {
+                Write-Ok "插件目录已匹配配置：$api"
+            }
+        }
+    }
+
+    # 校验个性化配置仍在
+    if (Test-Path $settingsPath) {
+        $s = Get-Content $settingsPath -Raw -Encoding UTF8
+        foreach ($k in @('ui.theme', 'ui.scale', 'ocr.api')) {
+            $m = [regex]::Match($s, "(?m)^$([regex]::Escape($k))=(.*)$")
+            if ($m.Success) { Write-Ok ("配置保留 {0} = {1}" -f $k, $m.Groups[1].Value.Trim()) }
+        }
+    }
     Write-Ok "已部署到：$InstallTo"
-    Write-Host "    提示：目标目录原有的 .settings（窗口位置等配置）与插件缓存会被保留。" -ForegroundColor Yellow
     Write-Host ""
 }
 
