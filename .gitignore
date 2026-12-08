@@ -11,6 +11,10 @@ PyStand_for_UmiOCR/build
 release
 release.py
 
+# 本地构建（build.ps1 产物与下载缓存）
+build-cache
+dist
+
 # 开发工具
 !dev-tools/i18n/release
 !dev-tools/i18n/*.exe

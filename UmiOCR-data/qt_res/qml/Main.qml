@@ -27,6 +27,9 @@ Window {
     flags: Qt.Window | Qt.CustomizeWindowHint | Qt.WindowTitleHint | Qt.WindowSystemMenuHint 
         | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint | (isMainWindowTop?Qt.WindowStaysOnTopHint:0)
 
+    // 初始宽高仅为兜底值。实际尺寸由 MainWindowManager 根据屏幕分辨率自适应计算：
+    // 首次启动按分辨率算出合适的尺寸并居中，之后恢复上次记录并限制最大占屏比例，
+    // 保证窗口不会铺满屏幕。
     width: 800
     height: 500
     minimumWidth: 300
@@ -39,6 +42,7 @@ Window {
     // 全局样式，通过 theme 来访问
     property Theme theme: Theme{}
     // 全局尺寸，通过 size_ 来访问
+    // scale 由 MainWindowManager 按屏幕分辨率计算后写入，使界面元素随分辨率温和缩放
     property Size_ size_: Size_{}
 
     // 全局单例，通过 qmlapp. 来访问

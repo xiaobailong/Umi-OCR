@@ -1,0 +1,238 @@
+<#
+.SYNOPSIS
+    Umi-OCR 本地一键构建脚本（Windows）
+
+.DESCRIPTION
+    自动下载官方运行库（Python 3.8.10 runtime + PySide2）、启动器 Umi-OCR.exe
+    和 OCR 引擎插件，并把本仓库的业务代码组装成一个可直接运行的绿色版目录。
+
+    产物：
+        dist\Umi-OCR\Umi-OCR.exe
+
+.PARAMETER Engine
+    OCR 引擎：paddle（默认，PaddleOCR-json）或 rapid（RapidOCR-json，体积更小）。
+
+.PARAMETER Proxy
+    下载使用的代理地址，如 http://127.0.0.1:7897 。默认读取系统代理/环境变量。
+
+.PARAMETER Clean
+    构建前清空缓存与产物目录，强制重新下载。
+
+.EXAMPLE
+    .\build.ps1 -Proxy http://127.0.0.1:7897
+    .\build.ps1 -Engine rapid -Clean
+
+.NOTES
+    首次构建约需下载 160 MB（paddle）/ 130 MB（rapid），请确保网络可用。
+#>
+
+param(
+    [ValidateSet('paddle', 'rapid')]
+    [string]$Engine = 'paddle',
+    [string]$Proxy = '',
+    [switch]$Clean
+)
+
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+# ============================ 路径 ============================
+$Root     = $PSScriptRoot                              # 仓库根目录
+$CacheDir = Join-Path $Root 'build-cache'              # 下载缓存
+$DistDir  = Join-Path $Root 'dist'                     # 产物目录
+$AppDir   = Join-Path $DistDir 'Umi-OCR'               # 最终可运行目录
+
+# ============================ 版本与下载地址 ============================
+$RuntimeVersion = '2.1.5'
+$RuntimeZipUrl  = "https://github.com/hiroi-sora/Umi-OCR_runtime_windows/releases/download/$RuntimeVersion/Umi-OCR_runtime_win7_x64.zip"
+$RuntimeRepoUrl = 'https://github.com/hiroi-sora/Umi-OCR_runtime_windows/archive/refs/heads/main.zip'
+
+$EngineMap = @{
+    paddle = @{
+        Name = 'win7_x64_PaddleOCR-json'
+        Url  = 'https://github.com/hiroi-sora/Umi-OCR_plugins/releases/download/2.0.0/win7_x64_PaddleOCR-json_v141.7z'
+    }
+    rapid  = @{
+        Name = 'win7_x64_RapidOCR-json'
+        Url  = 'https://github.com/hiroi-sora/Umi-OCR_plugins/releases/download/2.0.0/win7_x64_RapidOCR-json.7z'
+    }
+}
+$EngineInfo = $EngineMap[$Engine]
+
+# ============================ 工具函数 ============================
+function Write-Step($msg) {
+    Write-Host ""
+    Write-Host "==> $msg" -ForegroundColor Cyan
+}
+
+function Write-Ok($msg) {
+    Write-Host "    [OK] $msg" -ForegroundColor Green
+}
+
+# 下载文件（带缓存，支持断点续传与代理）
+function Get-RemoteFile([string]$Url, [string]$OutFile) {
+    if (Test-Path $OutFile) {
+        $size = (Get-Item $OutFile).Length
+        if ($size -gt 1024) {
+            Write-Ok "使用缓存 $([IO.Path]::GetFileName($OutFile)) ($([math]::Round($size/1MB,1)) MB)"
+            return
+        }
+        Remove-Item $OutFile -Force
+    }
+    $curlArgs = @('-L', '--fail', '--retry', '3', '--retry-delay', '2', '-C', '-', '-o', $OutFile, $Url)
+    if ($Proxy) {
+        $curlArgs = @('--proxy', $Proxy) + $curlArgs
+    }
+    Write-Host "    下载 $Url"
+    & curl.exe @curlArgs
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $OutFile)) {
+        throw "下载失败：$Url （可尝试 -Proxy http://127.0.0.1:7897 走代理）"
+    }
+    $size = (Get-Item $OutFile).Length
+    Write-Ok "下载完成 $([IO.Path]::GetFileName($OutFile)) ($([math]::Round($size/1MB,1)) MB)"
+}
+
+# 解压 zip 到目录（已存在则先清空）
+function Expand-ZipTo([string]$Zip, [string]$Target) {
+    if (Test-Path $Target) { Remove-Item $Target -Recurse -Force }
+    New-Item -ItemType Directory -Path $Target -Force | Out-Null
+    Expand-Archive -Path $Zip -DestinationPath $Target -Force
+}
+
+# ============================ 0. 环境检查 ============================
+Write-Step "检查环境"
+if (-not (Get-Command curl.exe -ErrorAction SilentlyContinue)) {
+    throw "未找到 curl.exe，请使用 Windows 10/11 自带版本或安装 curl。"
+}
+if (-not $PSVersionTable.PSVersion.Major) { throw "PowerShell 环境异常。" }
+if ($Clean) {
+    Write-Host "    清理缓存与产物..."
+    if (Test-Path $CacheDir) { Remove-Item $CacheDir -Recurse -Force }
+    if (Test-Path $DistDir)  { Remove-Item $DistDir -Recurse -Force }
+}
+New-Item -ItemType Directory -Path $CacheDir -Force | Out-Null
+Write-Ok "工作目录：$Root"
+
+# ============================ 1. 下载运行库与启动器 ============================
+Write-Step "下载运行库（Python runtime + PySide2）"
+$RuntimeZip = Join-Path $CacheDir "Umi-OCR_runtime_win7_x64_$RuntimeVersion.zip"
+Get-RemoteFile $RuntimeZipUrl $RuntimeZip
+
+Write-Step "下载启动器仓库（Umi-OCR.exe / 7zr 工具）"
+$RuntimeRepoZip = Join-Path $CacheDir 'Umi-OCR_runtime_windows_main.zip'
+Get-RemoteFile $RuntimeRepoUrl $RuntimeRepoZip
+
+Write-Step "下载 OCR 引擎插件：$Engine"
+$EngineZip = Join-Path $CacheDir "$($EngineInfo.Name).7z"
+Get-RemoteFile $EngineInfo.Url $EngineZip
+
+# ============================ 2. 解压 ============================
+Write-Step "解压运行库"
+$RuntimeTmp = Join-Path $CacheDir 'runtime_extract'
+Expand-ZipTo $RuntimeZip $RuntimeTmp
+# 压缩包内可能有一层同名目录，若如此则下钻一层
+if (-not (Test-Path (Join-Path $RuntimeTmp 'UmiOCR-data'))) {
+    $sub = Get-ChildItem $RuntimeTmp -Directory | Select-Object -First 1
+    if ($sub -and (Test-Path (Join-Path $sub.FullName 'UmiOCR-data'))) {
+        $RuntimeTmp = $sub.FullName
+    }
+}
+Write-Ok "runtime 解压完成：$RuntimeTmp"
+
+Write-Step "解压启动器仓库"
+$RuntimeRepoTmp = Join-Path $CacheDir 'runtime_repo_extract'
+Expand-ZipTo $RuntimeRepoZip $RuntimeRepoTmp
+# GitHub 压缩包内有一层 Umi-OCR_runtime_windows-main 目录
+$RuntimeRepoDir = Get-ChildItem $RuntimeRepoTmp -Directory | Select-Object -First 1
+if (-not $RuntimeRepoDir) { throw "启动器仓库解压结果异常。" }
+$RuntimeRepoDir = $RuntimeRepoDir.FullName
+Write-Ok "启动器仓库解压完成：$RuntimeRepoDir"
+
+Write-Step "解压 OCR 引擎插件"
+$EngineTmp = Join-Path $CacheDir "engine_$Engine"
+if (Test-Path $EngineTmp) { Remove-Item $EngineTmp -Recurse -Force }
+New-Item -ItemType Directory -Path $EngineTmp -Force | Out-Null
+$7zr = Join-Path $RuntimeRepoDir 'dev-tools/7z/7zr.exe'
+if (-not (Test-Path $7zr)) { throw "未找到 7zr.exe：$7zr" }
+& $7zr x $EngineZip "-o$EngineTmp" -y | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "7z 解压失败：$EngineZip" }
+Write-Ok "引擎插件解压完成"
+
+# ============================ 3. 组装产物目录 ============================
+Write-Step "组装产物目录"
+# 结束仍在运行的旧产物，避免文件被占用导致清理失败
+Get-CimInstance Win32_Process -Filter "Name='Umi-OCR.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($DistDir, 'OrdinalIgnoreCase') } |
+    ForEach-Object {
+        Write-Host "    结束正在运行的旧产物进程：$($_.ProcessId)"
+        Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+Start-Sleep -Milliseconds 500
+if (Test-Path $AppDir) { Remove-Item $AppDir -Recurse -Force }
+New-Item -ItemType Directory -Path $AppDir -Force | Out-Null
+
+# 3.1 本仓库业务代码（排除版本库、缓存、产物与发布压缩包）
+$robocopyArgs = @(
+    $Root, $AppDir,
+    '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP',
+    '/XD', '.git', 'build-cache', 'dist', 'release', '.vscode',
+    '/XF', '*.7z', '*.zip', '*.ps1'
+)
+& robocopy @robocopyArgs | Out-Null
+if ($LASTEXITCODE -ge 8) { throw "复制业务代码失败（robocopy $LASTEXITCODE）" }
+Write-Ok "业务代码已复制"
+
+# 3.2 启动器仓库（补充 Umi-OCR.exe、dev-tools、bat 等，不覆盖已有文件）
+& robocopy $RuntimeRepoDir $AppDir /E /NFL /NDL /NJH /NJS /NP /XC /XN /XO /XD '.git' '.vscode' | Out-Null
+if ($LASTEXITCODE -ge 8) { throw "复制启动器失败（robocopy $LASTEXITCODE）" }
+Write-Ok "启动器已复制"
+
+# 3.3 运行库（runtime + site-packages，不覆盖已有文件）
+& robocopy $RuntimeTmp $AppDir /E /NFL /NDL /NJH /NJS /NP /XC /XN /XO | Out-Null
+if ($LASTEXITCODE -ge 8) { throw "复制运行库失败（robocopy $LASTEXITCODE）" }
+Write-Ok "运行库已复制"
+
+# 3.4 OCR 引擎插件 -> UmiOCR-data/plugins/<引擎名>
+$PluginsDir = Join-Path $AppDir 'UmiOCR-data/plugins'
+New-Item -ItemType Directory -Path $PluginsDir -Force | Out-Null
+$EngineSrc = Get-ChildItem $EngineTmp -Directory | Where-Object { $_.Name -like '*OCR*' } | Select-Object -First 1
+if (-not $EngineSrc) { $EngineSrc = Get-ChildItem $EngineTmp -Directory | Select-Object -First 1 }
+if (-not $EngineSrc) { throw "引擎插件目录结构异常。" }
+$EngineDst = Join-Path $PluginsDir $EngineSrc.Name
+if (Test-Path $EngineDst) { Remove-Item $EngineDst -Recurse -Force }
+& robocopy $EngineSrc.FullName $EngineDst /E /NFL /NDL /NJH /NJS /NP | Out-Null
+if ($LASTEXITCODE -ge 8) { throw "复制引擎插件失败（robocopy $LASTEXITCODE）" }
+Write-Ok "引擎插件已安装：UmiOCR-data/plugins/$($EngineSrc.Name)"
+
+# ============================ 4. 校验 ============================
+Write-Step "校验产物"
+$ExePath = Join-Path $AppDir 'Umi-OCR.exe'
+$MainPy  = Join-Path $AppDir 'UmiOCR-data/main.py'
+$PyExe   = Join-Path $AppDir 'UmiOCR-data/runtime/python.exe'
+$PySide  = Join-Path $AppDir 'UmiOCR-data/site-packages/PySide2'
+$EngInit = Join-Path $EngineDst '__init__.py'
+
+$checks = @(
+    @{ Name = '启动器 Umi-OCR.exe';      Path = $ExePath },
+    @{ Name = '业务入口 main.py';         Path = $MainPy  },
+    @{ Name = 'Python 运行时';            Path = $PyExe   },
+    @{ Name = 'PySide2 库';               Path = $PySide  },
+    @{ Name = '引擎插件 __init__.py';     Path = $EngInit }
+)
+$failed = @()
+foreach ($c in $checks) {
+    if (Test-Path $c.Path) { Write-Ok $c.Name }
+    else { Write-Host "    [缺失] $($c.Name)：$($c.Path)" -ForegroundColor Red; $failed += $c.Name }
+}
+if ($failed.Count -gt 0) {
+    throw "构建产物不完整，缺失：$($failed -join '、')"
+}
+
+$totalMB = [math]::Round(((Get-ChildItem $AppDir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
+Write-Step "构建完成"
+Write-Host "    产物目录：$AppDir"
+Write-Host "    可执行文件：$ExePath"
+Write-Host "    引擎：$Engine    总大小：$totalMB MB"
+Write-Host ""
+Write-Host "    双击 Umi-OCR.exe 即可运行。" -ForegroundColor Yellow
+Write-Host ""
