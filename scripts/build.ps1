@@ -18,9 +18,23 @@
 .PARAMETER Clean
     构建前清空缓存与产物目录，强制重新下载。
 
+.PARAMETER Release
+    构建完成后，自动打包并推送 GitHub Release（调用 scripts\release-gh.ps1）。
+
+.PARAMETER ReleaseTag
+    推包使用的 tag，默认 v<版本号>-custom.<日期>，如 v2.1.5-custom.20261208。
+
+.PARAMETER ReleaseRepo
+    推包目标仓库，默认取 git remote origin 指向的 GitHub 仓库。
+
+.PARAMETER ReleaseForce
+    推包时若 tag 已存在，覆盖上传资产。
+
 .EXAMPLE
-    .\build.ps1 -Proxy http://127.0.0.1:7897
-    .\build.ps1 -Engine rapid -Clean
+    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897
+    .\scripts\build.ps1 -Engine rapid -Clean
+    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release -ReleaseTag v2.1.5-custom.1
+    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release -ReleaseForce
 
 .NOTES
     首次构建约需下载 160 MB（paddle）/ 130 MB（rapid），请确保网络可用。
@@ -30,14 +44,18 @@ param(
     [ValidateSet('paddle', 'rapid')]
     [string]$Engine = 'paddle',
     [string]$Proxy = '',
-    [switch]$Clean
+    [switch]$Clean,
+    [switch]$Release,
+    [string]$ReleaseTag = '',
+    [string]$ReleaseRepo = '',
+    [switch]$ReleaseForce
 )
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 # ============================ 路径 ============================
-$Root     = $PSScriptRoot                              # 仓库根目录
+$Root     = Split-Path $PSScriptRoot -Parent          # 仓库根目录（scripts 的上一级）
 $CacheDir = Join-Path $Root 'build-cache'              # 下载缓存
 $DistDir  = Join-Path $Root 'dist'                     # 产物目录
 $AppDir   = Join-Path $DistDir 'Umi-OCR'               # 最终可运行目录
@@ -175,7 +193,7 @@ New-Item -ItemType Directory -Path $AppDir -Force | Out-Null
 $robocopyArgs = @(
     $Root, $AppDir,
     '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP',
-    '/XD', '.git', 'build-cache', 'dist', 'release', '.vscode',
+    '/XD', '.git', 'build-cache', 'dist', 'release', '.vscode', 'scripts',
     '/XF', '*.7z', '*.zip', '*.ps1'
 )
 & robocopy @robocopyArgs | Out-Null
@@ -236,3 +254,16 @@ Write-Host "    引擎：$Engine    总大小：$totalMB MB"
 Write-Host ""
 Write-Host "    双击 Umi-OCR.exe 即可运行。" -ForegroundColor Yellow
 Write-Host ""
+
+# ============================ 5. 推送到 GitHub Release（可选） ============================
+if ($Release) {
+    $releaseScript = Join-Path $PSScriptRoot 'release-gh.ps1'
+    if (-not (Test-Path $releaseScript)) { throw "未找到推包脚本：$releaseScript" }
+    $releaseArgs = @{ Proxy = $Proxy }
+    if ($ReleaseTag)   { $releaseArgs.Tag   = $ReleaseTag }
+    if ($ReleaseRepo)  { $releaseArgs.Repo  = $ReleaseRepo }
+    if ($ReleaseForce) { $releaseArgs.Force = $true }
+    Write-Step "推送 GitHub Release"
+    & $releaseScript @releaseArgs
+    if (-not $?) { throw "GitHub Release 推送失败。" }
+}
