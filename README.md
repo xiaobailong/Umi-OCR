@@ -315,10 +315,26 @@ Umi-OCR v2 由一系列灵活好用的**标签页**组成。您可按照自己�
 
 ### 4. 部署到本地使用目录
 
+两种方式，都会保留目标目录的个性化配置（主题、界面缩放、快捷键、OCR 参数等）：
+
 ```powershell
-# 构建后直接覆盖更新日常使用的那份（保留其 .settings 配置）
+# 方式一：构建后直接部署
 .\scripts\build.ps1 -InstallTo 'D:\Tools\DailyToolSoftware\OCR\Umi-OCR_Paddle'
+
+# 方式二：用已有产物/发布包单独部署（推荐，不需要重新构建）
+.\scripts\deploy.ps1
+.\scripts\deploy.ps1 -Force                                          # 跳过确认
+.\scripts\deploy.ps1 -Package .\Umi-OCR_Paddle_v2.1.8_custom_20261208.7z
+.\scripts\deploy.ps1 -Target 'D:\Other\Umi-OCR'
 ```
+
+`deploy.ps1` 默认目标为 `D:\Tools\DailyToolSoftware\OCR\Umi-OCR_Paddle`，自动完成：
+
+1. 结束目标目录内运行的程序与 OCR 引擎进程
+2. 备份现有配置到 `{目标目录}_config_backup_{时间戳}`
+3. 覆盖部署程序本体，保留 `.settings` / `.pre_settings` / `themes.json`
+4. 插件目录名与配置里的 `ocr.api` 对齐（否则插件参数会失效）
+5. 校验版本与关键配置项
 
 ### 5. 清理
 
