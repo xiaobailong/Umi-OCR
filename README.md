@@ -297,12 +297,15 @@ Umi-OCR v2 由一系列灵活好用的**标签页**组成。您可按照自己�
 # 单独推包（不重新构建）
 .\scripts\release-gh.ps1 -Proxy http://127.0.0.1:7897
 
+# 只打包到项目根目录，不上传
+.\scripts\release-gh.ps1 -NoPush
+
 # 指定标签 / 草稿 / 覆盖上传
 .\scripts\release-gh.ps1 -Tag v2.1.8-custom.1 -Draft
 .\scripts\release-gh.ps1 -SkipPack -Force
 ```
 
-压缩包命名规则：`Umi-OCR_<Paddle|Rapid>_v<版本>_custom_<日期>.7z`，上传到本仓库的 Releases。
+压缩包命名规则：`Umi-OCR_<Paddle|Rapid>_v<版本>_custom_<日期>.7z`，**默认输出到项目根目录**（如 `Umi-OCR_Paddle_v2.1.8_custom_20261208.7z`），便于查找与手动上传；随后自动上传到本仓库的 Releases。
 
 ### 4. 部署到本地使用目录
 

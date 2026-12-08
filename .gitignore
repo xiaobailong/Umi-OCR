@@ -46,6 +46,9 @@ UmiOCR-data/i18n/_
 build-cache/
 dist/
 
+# 项目根目录的发布包（由 scripts/release-gh.ps1 生成）
+/Umi-OCR_*_custom_*.7z
+
 # 运行环境（由构建脚本从官方运行库复制而来，体积大且非源码）
 UmiOCR-data/runtime/
 UmiOCR-data/site-packages*/

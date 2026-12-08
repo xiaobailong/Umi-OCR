@@ -33,7 +33,10 @@
     标记为预发布版本。
 
 .PARAMETER SkipPack
-    跳过压缩，直接上传 dist 目录下已有的 .7z 包（需配合 -Asset 或自动匹配最新）。
+    跳过压缩，直接上传项目根目录下已有的发布包（自动匹配最新的 Umi-OCR_*_custom_*.7z）。
+
+.PARAMETER NoPush
+    只打包到项目根目录，不上传 GitHub（用于本地留存或手动上传）。
 
 .PARAMETER CompressLevel
     7z 压缩等级 0-9，默认 1（快速打包，包体较大；追求小体积可用 5）。
@@ -43,6 +46,7 @@
 
 .EXAMPLE
     .\scripts\release-gh.ps1 -Proxy http://127.0.0.1:7897
+    .\scripts\release-gh.ps1 -NoPush                        # 只打包到项目根目录
     .\scripts\release-gh.ps1 -Tag v2.1.5-custom.1 -Draft -Proxy http://127.0.0.1:7897
     .\scripts\release-gh.ps1 -SkipPack -Tag v2.1.5-custom.1 -Force
 #>
@@ -56,6 +60,7 @@ param(
     [switch]$Draft,
     [switch]$Prerelease,
     [switch]$SkipPack,
+    [switch]$NoPush,
     [int]$CompressLevel = 1,
     [switch]$Force
 )
@@ -151,14 +156,15 @@ if (-not $Repo) {
 Write-Ok "目标仓库：$Repo"
 
 # ============================ 2. 打包 ============================
-$Asset = Join-Path $DistDir "Umi-OCR_${EngineName}_v${ver}_custom_${date}.7z"
+# 发布包直接输出到项目根目录，方便查找与拖拽上传
+$Asset = Join-Path $Root "Umi-OCR_${EngineName}_v${ver}_custom_${date}.7z"
 
 if ($SkipPack) {
     Write-Step "跳过打包，使用已有压缩包"
     if (-not (Test-Path $Asset)) {
-        $latest = Get-ChildItem $DistDir -Filter '*.7z' -File -ErrorAction SilentlyContinue |
+        $latest = Get-ChildItem $Root -Filter 'Umi-OCR_*_custom_*.7z' -File -ErrorAction SilentlyContinue |
                   Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if (-not $latest) { throw "dist 目录下没有 .7z 包，请先不带 -SkipPack 运行一次。" }
+        if (-not $latest) { throw "项目根目录下没有发布包，请先不带 -SkipPack 运行一次。" }
         $Asset = $latest.FullName
     }
     Write-Ok "使用压缩包：$Asset"
@@ -191,6 +197,13 @@ if ($SkipPack) {
 }
 
 # ============================ 3. 推送 Release ============================
+if ($NoPush) {
+    Write-Step "已跳过推送（-NoPush）"
+    Write-Host "    压缩包：$Asset" -ForegroundColor Yellow
+    Write-Host ""
+    exit 0
+}
+
 if ($Proxy) {
     $env:HTTP_PROXY  = $Proxy
     $env:HTTPS_PROXY = $Proxy

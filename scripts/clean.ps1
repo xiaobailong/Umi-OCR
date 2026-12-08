@@ -7,8 +7,9 @@
     产生的全部文件，把仓库恢复到"只有源码"的干净状态。
 
     清理范围：
-      dist\                     构建产物与 7z 发布包
+      dist\                     构建产物
       build-cache\              下载缓存与解压临时目录
+      项目根\Umi-OCR_*_custom_*.7z  由 release-gh.ps1 生成的发布包
       UmiOCR-data\runtime\      Python 运行环境（构建时复制）
       UmiOCR-data\site-packages*\ PySide2 等第三方库（构建时复制）
       UmiOCR-data\lib\          运行库（构建时复制）
@@ -108,6 +109,9 @@ Get-ChildItem (Join-Path $Root 'UmiOCR-data') -Directory -Filter 'site-packages*
     ForEach-Object { $targets.Add($_.FullName) }
 # __pycache__
 Get-ChildItem $Root -Recurse -Directory -Filter '__pycache__' -Force -ErrorAction SilentlyContinue |
+    ForEach-Object { $targets.Add($_.FullName) }
+# 项目根目录的发布包（release-gh.ps1 生成）
+Get-ChildItem $Root -File -Force -Filter 'Umi-OCR_*_custom_*.7z' -ErrorAction SilentlyContinue |
     ForEach-Object { $targets.Add($_.FullName) }
 # 仓库根的构建中间文件
 Get-ChildItem $Root -File -Force -Include '*.log', '*.tmp', '*.bak' -ErrorAction SilentlyContinue |
