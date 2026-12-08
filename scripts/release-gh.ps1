@@ -84,15 +84,6 @@ function Write-Ok($msg) {
 
 # ============================ 0. 环境检查 ============================
 Write-Step "检查环境"
-if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-    throw "未找到 gh CLI，请先安装 GitHub CLI 并执行 gh auth login。"
-}
-$auth = & gh auth status 2>&1 | Out-String
-if ($LASTEXITCODE -ne 0) {
-    throw "gh 未登录，请先执行：gh auth login`n$auth"
-}
-Write-Ok "gh 已登录"
-
 if (-not (Test-Path (Join-Path $AppDir 'Umi-OCR.exe'))) {
     throw "未找到构建产物：$AppDir\Umi-OCR.exe，请先运行 scripts\build.ps1"
 }
@@ -142,19 +133,6 @@ OCR 引擎：$EngineDesc（$EngineName 版）
 }
 Write-Ok "版本：$ver    引擎：$EngineDesc    标签：$Tag"
 
-if (-not $Repo) {
-    Push-Location $Root
-    try {
-        $Repo = (& gh repo view --json nameWithOwner --jq '.nameWithOwner' 2>&1 | Out-String).Trim()
-    } finally {
-        Pop-Location
-    }
-    if ($LASTEXITCODE -ne 0 -or -not $Repo) {
-        throw "无法识别目标仓库，请用 -Repo owner/name 指定。"
-    }
-}
-Write-Ok "目标仓库：$Repo"
-
 # ============================ 2. 打包 ============================
 # 发布包直接输出到项目根目录，方便查找与拖拽上传
 $Asset = Join-Path $Root "Umi-OCR_${EngineName}_v${ver}_custom_${date}.7z"
@@ -203,6 +181,29 @@ if ($NoPush) {
     Write-Host ""
     exit 0
 }
+
+# 只在需要推送时才检查 gh 与解析目标仓库（-NoPush 打包无需 gh）
+if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+    throw "未找到 gh CLI，请先安装 GitHub CLI 并执行 gh auth login。"
+}
+$auth = & gh auth status 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) {
+    throw "gh 未登录，请先执行：gh auth login`n$auth"
+}
+Write-Ok "gh 已登录"
+
+if (-not $Repo) {
+    Push-Location $Root
+    try {
+        $Repo = (& gh repo view --json nameWithOwner --jq '.nameWithOwner' 2>&1 | Out-String).Trim()
+    } finally {
+        Pop-Location
+    }
+    if ($LASTEXITCODE -ne 0 -or -not $Repo) {
+        throw "无法识别目标仓库，请用 -Repo owner/name 指定。"
+    }
+}
+Write-Ok "目标仓库：$Repo"
 
 if ($Proxy) {
     $env:HTTP_PROXY  = $Proxy

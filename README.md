@@ -270,11 +270,17 @@ Umi-OCR v2 由一系列灵活好用的**标签页**组成。您可按照自己�
 # 构建 RapidOCR 引擎版（体积更小）
 .\scripts\build.ps1 -Engine rapid
 
+# 只构建，不打包
+.\scripts\build.ps1 -NoPack
+
 # 清空缓存后重新构建
 .\scripts\build.ps1 -Clean
 ```
 
-产物：`dist\Umi-OCR\Umi-OCR.exe`（约 480 MB，含 Python 运行环境与 OCR 引擎）。
+产物：
+
+- `dist\Umi-OCR\Umi-OCR.exe` —— 可运行目录（约 480 MB，含 Python 运行环境与 OCR 引擎）
+- `Umi-OCR_Paddle_v<版本>_custom_<日期>.7z` —— **默认自动打包到项目根目录**，方便查找与手动上传
 
 首次构建会下载约 160 MB（Paddle 版）/ 130 MB（Rapid 版），缓存在 `build-cache\`，后续构建秒级复用。
 

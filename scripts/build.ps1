@@ -44,12 +44,18 @@
     D:\Tools\DailyToolSoftware\OCR\Umi-OCR_Paddle）。
     只覆盖文件，不删除目标目录原有的 .settings 配置与插件缓存。
 
+.PARAMETER NoPack
+    跳过打包。默认构建完成后会自动打成 7z 放到项目根目录
+    （文件名 Umi-OCR_<Paddle|Rapid>_v<版本>_custom_<日期>.7z），
+    只在需要快速构建调试时使用。
+
 .EXAMPLE
-    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897
+    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897                   # 构建 + 打包到项目根目录
     .\scripts\build.ps1 -Engine rapid -Clean
-    .\scripts\build.ps1 -Bump patch                      # 2.1.5 -> 2.1.6 后构建
+    .\scripts\build.ps1 -NoPack                                        # 只构建，不打包
+    .\scripts\build.ps1 -Bump patch                                    # 2.1.5 -> 2.1.6 后构建
     .\scripts\build.ps1 -InstallTo 'D:\Tools\DailyToolSoftware\OCR\Umi-OCR_Paddle'
-    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release          # 自动 patch 自增并推包
+    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release          # 自动 patch 自增 + 打包 + 推包
     .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release -Bump minor
 
 .NOTES
@@ -67,6 +73,7 @@ param(
     [string]$ReleaseTag = '',
     [string]$ReleaseRepo = '',
     [switch]$ReleaseForce,
+    [switch]$NoPack,
     [string]$InstallTo = ''
 )
 
@@ -344,15 +351,27 @@ if ($InstallTo) {
     Write-Host ""
 }
 
-# ============================ 5. 推送到 GitHub Release（可选） ============================
-if ($Release) {
+# ============================ 5. 打包（默认）与推送 GitHub Release（可选） ============================
+# 构建完成后默认把产物打成 7z 放到项目根目录；加 -Release 则同时上传 GitHub。
+# 不需要打包时加 -NoPack。
+if (-not $NoPack) {
     $releaseScript = Join-Path $PSScriptRoot 'release-gh.ps1'
-    if (-not (Test-Path $releaseScript)) { throw "未找到推包脚本：$releaseScript" }
+    if (-not (Test-Path $releaseScript)) { throw "未找到打包脚本：$releaseScript" }
     $releaseArgs = @{ Proxy = $Proxy }
-    if ($ReleaseTag)   { $releaseArgs.Tag   = $ReleaseTag }
-    if ($ReleaseRepo)  { $releaseArgs.Repo  = $ReleaseRepo }
-    if ($ReleaseForce) { $releaseArgs.Force = $true }
-    Write-Step "推送 GitHub Release"
+    if ($Release) {
+        if ($ReleaseTag)   { $releaseArgs.Tag   = $ReleaseTag }
+        if ($ReleaseRepo)  { $releaseArgs.Repo  = $ReleaseRepo }
+        if ($ReleaseForce) { $releaseArgs.Force = $true }
+        Write-Step "打包并推送 GitHub Release"
+    } else {
+        # 默认只打包到项目根目录，不上传
+        $releaseArgs.NoPush = $true
+        Write-Step "打包到项目根目录"
+    }
     & $releaseScript @releaseArgs
-    if (-not $?) { throw "GitHub Release 推送失败。" }
+    if (-not $?) { throw "打包/推包失败。" }
+} else {
+    Write-Step "已跳过打包（-NoPack）"
+    Write-Host "    仅生成运行目录：$AppDir" -ForegroundColor Yellow
+    Write-Host ""
 }
