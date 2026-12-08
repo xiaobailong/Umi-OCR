@@ -135,6 +135,12 @@ foreach ($t in ($targets | Select-Object -Unique)) {
         Write-Host "    [跳过] 受保护路径：$full" -ForegroundColor Yellow
         continue
     }
+    # 已被前面收集的父目录覆盖（如 dist 下的 __pycache__），无需重复处理
+    $covered = $false
+    foreach ($kept in $final) {
+        if ($full.StartsWith($kept.TrimEnd('\') + '\', 'OrdinalIgnoreCase')) { $covered = $true; break }
+    }
+    if ($covered) { continue }
     $final.Add($full)
 }
 
@@ -178,6 +184,8 @@ Write-Step "执行清理"
 $failed = @()
 foreach ($t in $final) {
     $rel = $t.Substring($rootFull.Length)
+    # 父目录（如 dist）已被删除时，其子项无需再处理
+    if (-not (Test-Path $t)) { continue }
     try {
         if (Test-Path $t -PathType Container) {
             Remove-Item $t -Recurse -Force -ErrorAction Stop
