@@ -18,11 +18,20 @@
 .PARAMETER Clean
     构建前清空缓存与产物目录，强制重新下载。
 
+.PARAMETER Bump
+    构建前自增版本号并写回 UmiOCR-data\about.json：
+      none  —— 不自增（默认）
+      patch —— 2.1.5 -> 2.1.6（修订号 +1）
+      minor —— 2.1.5 -> 2.2.0（次版本 +1，修订号清零）
+      major —— 2.1.5 -> 3.0.0（主版本 +1，次版本与修订号清零）
+    配合 -Release 使用时，若未显式指定 -Bump，则默认按 patch 自增。
+    自增会修改源码文件 about.json，构建后请自行提交。
+
 .PARAMETER Release
     构建完成后，自动打包并推送 GitHub Release（调用 scripts\release-gh.ps1）。
 
 .PARAMETER ReleaseTag
-    推包使用的 tag，默认 v<版本号>-custom.<日期>，如 v2.1.5-custom.20261208。
+    推包使用的 tag，默认 v<版本号>-custom.<日期>，如 v2.1.6-custom.20261208。
 
 .PARAMETER ReleaseRepo
     推包目标仓库，默认取 git remote origin 指向的 GitHub 仓库。
@@ -33,8 +42,9 @@
 .EXAMPLE
     .\scripts\build.ps1 -Proxy http://127.0.0.1:7897
     .\scripts\build.ps1 -Engine rapid -Clean
-    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release -ReleaseTag v2.1.5-custom.1
-    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release -ReleaseForce
+    .\scripts\build.ps1 -Bump patch                      # 2.1.5 -> 2.1.6 后构建
+    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release          # 自动 patch 自增并推包
+    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release -Bump minor
 
 .NOTES
     首次构建约需下载 160 MB（paddle）/ 130 MB（rapid），请确保网络可用。
@@ -45,6 +55,8 @@ param(
     [string]$Engine = 'paddle',
     [string]$Proxy = '',
     [switch]$Clean,
+    [ValidateSet('none', 'patch', 'minor', 'major')]
+    [string]$Bump = 'none',
     [switch]$Release,
     [string]$ReleaseTag = '',
     [string]$ReleaseRepo = '',
@@ -130,6 +142,55 @@ if ($Clean) {
 }
 New-Item -ItemType Directory -Path $CacheDir -Force | Out-Null
 Write-Ok "工作目录：$Root"
+
+# ============================ 0.5 版本号自增 ============================
+# 版本号保存在 UmiOCR-data/about.json 的 version 块中，自增后写回源码，
+# 产出的程序与 Release tag 都会使用新版本号。
+$AboutJson = Join-Path $Root 'UmiOCR-data/about.json'
+$bumpPart = $Bump
+# 发布构建未显式指定时，默认自增修订号，避免同版本重复发布
+if ($bumpPart -eq 'none' -and $Release) { $bumpPart = 'patch' }
+
+if ($bumpPart -ne 'none') {
+    Write-Step "自增版本号（$bumpPart）"
+    if (-not (Test-Path $AboutJson)) { throw "未找到版本文件：$AboutJson" }
+
+    $text = Get-Content $AboutJson -Raw -Encoding UTF8
+    $verPattern = '(?s)("version"\s*:\s*\{)(.*?)(\})'
+    $vm = [regex]::Match($text, $verPattern)
+    if (-not $vm.Success) { throw "about.json 中未找到 version 配置块。" }
+    $body = $vm.Groups[2].Value
+
+    $oldMajor = [int]([regex]::Match($body, '"major"\s*:\s*(\d+)').Groups[1].Value)
+    $oldMinor = [int]([regex]::Match($body, '"minor"\s*:\s*(\d+)').Groups[1].Value)
+    $oldPatch = [int]([regex]::Match($body, '"patch"\s*:\s*(\d+)').Groups[1].Value)
+    $oldVer = "$oldMajor.$oldMinor.$oldPatch"
+
+    $newMajor = $oldMajor
+    $newMinor = $oldMinor
+    $newPatch = $oldPatch
+    switch ($bumpPart) {
+        'major' { $newMajor++; $newMinor = 0; $newPatch = 0 }
+        'minor' { $newMinor++; $newPatch = 0 }
+        'patch' { $newPatch++ }
+    }
+    $newVer = "$newMajor.$newMinor.$newPatch"
+
+    $body = [regex]::Replace($body, '("major"\s*:\s*)\d+', "`${1}$newMajor")
+    $body = [regex]::Replace($body, '("minor"\s*:\s*)\d+', "`${1}$newMinor")
+    $body = [regex]::Replace($body, '("patch"\s*:\s*)\d+', "`${1}$newPatch")
+    $text = $text.Substring(0, $vm.Groups[2].Index) + $body + $text.Substring($vm.Groups[2].Index + $vm.Groups[2].Length)
+
+    Set-Content -Path $AboutJson -Value $text -Encoding UTF8 -NoNewline
+    Write-Ok "版本号：$oldVer -> $newVer"
+    Write-Host "    about.json 已更新，构建完成后记得提交该文件。" -ForegroundColor Yellow
+} else {
+    Write-Step "版本号"
+    if (Test-Path $AboutJson) {
+        $cur = Get-Content $AboutJson -Raw -Encoding UTF8 | ConvertFrom-Json
+        Write-Ok "保持当前版本：$($cur.version.major).$($cur.version.minor).$($cur.version.patch)（如需自增请加 -Bump patch）"
+    }
+}
 
 # ============================ 1. 下载运行库与启动器 ============================
 Write-Step "下载运行库（Python runtime + PySide2）"
