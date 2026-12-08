@@ -13,31 +13,22 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hiroi-sora/Umi-OCR">
+  <a href="https://github.com/xiaobailong/Umi-OCR">
     <img width="200" height="128" src="https://tupian.li/images/2022/10/27/icon---256.png" alt="Umi-OCR">
   </a>
 </p>
 
-<h1 align="center">Umi-OCR 文字识别工具</h1>
+<h1 align="center">Umi-OCR 文字识别工具（自定义构建版）</h1>
 
 <p align="center">
-  <a href="https://github.com/hiroi-sora/Umi-OCR/releases/latest">
-    <img src="https://img.shields.io/github/v/release/hiroi-sora/Umi-OCR?style=flat-square" alt="Umi-OCR">
+  <a href="https://github.com/xiaobailong/Umi-OCR/releases/latest">
+    <img src="https://img.shields.io/github/v/release/xiaobailong/Umi-OCR?style=flat-square" alt="release">
   </a>
-  <a href="https://github.com/hiroi-sora/Umi-OCR/blob/main/LICENSE">
-    <img src="https://img.shields.io/github/license/hiroi-sora/Umi-OCR?style=flat-square" alt="LICENSE">
+  <a href="https://github.com/xiaobailong/Umi-OCR/blob/main/LICENSE">
+    <img src="https://img.shields.io/github/license/xiaobailong/Umi-OCR?style=flat-square" alt="LICENSE">
   </a>
-  <a href="#下载发行版">
-    <img src="https://img.shields.io/github/downloads/hiroi-sora/Umi-OCR/total?style=flat-square" alt="forks">
-  </a>
-  <a href="https://star-history.com/#hiroi-sora/Umi-OCR">
-    <img src="https://img.shields.io/github/stars/hiroi-sora/Umi-OCR?style=flat-square" alt="stars">
-  </a>
-  <a href="https://github.com/hiroi-sora/Umi-OCR/forks">
-    <img src="https://img.shields.io/github/forks/hiroi-sora/Umi-OCR?style=flat-square" alt="forks">
-  </a>
-  <a href="https://hosted.weblate.org/engage/umi-ocr/">
-    <img src="https://hosted.weblate.org/widget/umi-ocr/svg-badge.svg" alt="翻译状态">
+  <a href="https://github.com/xiaobailong/Umi-OCR/releases">
+    <img src="https://img.shields.io/github/downloads/xiaobailong/Umi-OCR/total?style=flat-square" alt="downloads">
   </a>
 </p>
 
@@ -51,11 +42,19 @@
       下载地址
     </a>
     <span> • </span>
+    <a href="#本仓库改动">
+      本仓库改动
+    </a>
+    <span> • </span>
+    <a href="#构建与打包">
+      构建与打包
+    </a>
+    <span> • </span>
     <a href="CHANGE_LOG.md">
       更新日志
     </a>
     <span> • </span>
-    <a href="https://github.com/hiroi-sora/Umi-OCR/issues">
+    <a href="https://github.com/xiaobailong/Umi-OCR/issues">
       提交Bug
     </a>
   </h3>
@@ -64,7 +63,8 @@
 
 <div align="center">
   <strong>免费，开源，可批量的离线OCR软件</strong><br>
-  <sub>适用于 Windows7 x64 、Linux x64
+  <sub>适用于 Windows7 x64 、Linux x64<br>
+  本仓库是 <a href="https://github.com/hiroi-sora/Umi-OCR">hiroi-sora/Umi-OCR</a> 的个人自定义构建版，遵循 MIT 协议</sub>
 </div><br>
 
 - **免费**：本项目所有代码开源，完全免费。
@@ -88,53 +88,57 @@
 - [全局设置](#全局设置)
 - [命令行调用](docs/README_CLI.md)
 - [HTTP接口](docs/http/README.md)
-- [构建项目（Windows、Linux）](#构建项目)
+- [本仓库改动](#本仓库改动)
+- [构建与打包](#构建与打包)
 
 ## 使用源码
 
-开发者请务必阅读 [构建项目](#构建项目) 。
+开发者请阅读 [构建与打包](#构建与打包) ，一条命令即可下载运行库并产出可执行的绿色版目录。
+
+## 本仓库改动
+
+本仓库 fork 自 [hiroi-sora/Umi-OCR](https://github.com/hiroi-sora/Umi-OCR) ，在保持原有功能不变的前提下做了以下改动：
+
+### 1. 主窗口按屏幕分辨率自适应
+
+- 首次启动按屏幕尺寸的比例计算窗口大小并居中，1080p 下约 `800x500`，不再是固定尺寸直接出现在左上角。
+- 窗口尺寸上限为屏幕宽 80% / 高 75%，且不超过 `1000x660`，任何分辨率下都不会铺满屏幕。
+- 修复「最大化后关闭，下次启动直接撑满屏幕」的问题：最大化/全屏状态不写入尺寸记录。
+- 修复多显示器下误用「虚拟桌面聚合尺寸」（`desktopAvailable*` 返回所有屏幕之和）导致窗口过大并跑到屏幕外的问题，改用单屏尺寸计算。
+
+### 2. 启动时主窗口强制居中
+
+- 启动时位置一律按主屏居中，不再受历史记录影响。
+- 新增位置合法性校验：窗口至少要有 120px 落在屏幕内，否则自动重新居中。
+- 从托盘/截图后恢复窗口时，位置非法同样会回到屏幕中央，避免「点开却找不到窗口」。
+
+### 3. 界面元素随分辨率温和缩放
+
+- 界面缩放系数跟随窗口大小（`0.9 ~ 1.15`），高分屏不过小、低分屏不过大。
+
+### 4. 构建与发布自动化
+
+`scripts/` 目录下提供三个脚本：
+
+| 脚本 | 作用 |
+|---|---|
+| `scripts/build.ps1` | 下载官方运行库（Python 3.8.10 + PySide2）、启动器与 OCR 引擎，组装出 `dist\Umi-OCR` 可运行目录 |
+| `scripts/release-gh.ps1` | 打包为 7z 并通过 `gh` 上传到 GitHub Release |
+| `scripts/clean.ps1` | 清理构建与运行产生的全部文件，把仓库恢复为纯源码状态 |
+
+构建产物、下载缓存、运行期生成文件均已写入 `.gitignore`，不会污染仓库。
 
 ## 下载发行版
 
-以下发布链接均长期维护，提供稳定版本的下载。
+- **GitHub Releases**：https://github.com/xiaobailong/Umi-OCR/releases/latest
 
-- **蓝奏云** https://hiroi-sora.lanzoul.com/s/umi-ocr （国内推荐，免注册/无限速）
-- **GitHub** https://github.com/hiroi-sora/Umi-OCR/releases/latest
-- **Source Forge** https://sourceforge.net/projects/umi-ocr
-
-
-<details>
-<summary><b>•&nbsp;&nbsp;Scoop Installer</b>（点击展开）</summary>
-
-[Scoop](https://scoop.sh/) 是一款Windows下的命令行安装程序，可方便地管理多个应用。您可以先安装 Scoop ，再使用以下指令安装 `Umi-OCR` ：
-
-- 添加 `extras` 桶：
-```
-scoop bucket add extras
-```
-
-- （可选1）安装 Umi-OCR（自带 `Rapid-OCR` 引擎，兼容性好）：
-```
-scoop install extras/umi-ocr
-```
-
-- （可选2）安装 Umi-OCR（自带 `Paddle-OCR` 引擎，速度稍快）：
-```
-scoop install extras/umi-ocr-paddle
-```
-
-- 不要同时安装二者，快捷方式可能会被覆盖。但您可以额外导入 [插件](https://github.com/hiroi-sora/Umi-OCR_plugins) ，随时切换不同OCR引擎。
-
-</details>
-</br>
+发布包为 PaddleOCR 引擎版，文件名形如 `Umi-OCR_Paddle_v2.1.7_custom_20261208.7z`。下载后解压，双击 `Umi-OCR.exe` 即可启动，无需安装。
 
 ## 开始使用
 
-软件发布包下载为 `.7z` 压缩包或 `.7z.exe` 自解压包。自解压包可在没有安装压缩软件的电脑上，解压文件。
+软件发布包下载为 `.7z` 压缩包。本软件无需安装，解压后点击 `Umi-OCR.exe` 即可启动程序。
 
-本软件无需安装。解压后，点击 `Umi-OCR.exe` 即可启动程序。
-
-遇到任何问题，请提 [Issue](https://github.com/hiroi-sora/Umi-OCR/issues) ，我会尽可能帮助你。
+遇到任何问题，请在本仓库提 [Issue](https://github.com/xiaobailong/Umi-OCR/issues) 。
 
 ## 界面语言
 
@@ -253,51 +257,113 @@ Umi-OCR v2 由一系列灵活好用的**标签页**组成。您可按照自己�
 
 ---
 
+## 构建与打包
+
+脚本位于 `scripts/` 目录，需要 PowerShell 7 与 `gh` CLI（推包时使用）。
+
+### 1. 构建
+
+```powershell
+# 默认构建 PaddleOCR 引擎版（与日常使用的 Umi-OCR_Paddle 一致）
+.\scripts\build.ps1 -Proxy http://127.0.0.1:7897
+
+# 构建 RapidOCR 引擎版（体积更小）
+.\scripts\build.ps1 -Engine rapid
+
+# 清空缓存后重新构建
+.\scripts\build.ps1 -Clean
+```
+
+产物：`dist\Umi-OCR\Umi-OCR.exe`（约 480 MB，含 Python 运行环境与 OCR 引擎）。
+
+首次构建会下载约 160 MB（Paddle 版）/ 130 MB（Rapid 版），缓存在 `build-cache\`，后续构建秒级复用。
+
+### 2. 版本号自增
+
+```powershell
+.\scripts\build.ps1 -Bump patch     # 2.1.7 -> 2.1.8
+.\scripts\build.ps1 -Bump minor     # 2.1.7 -> 2.2.0
+.\scripts\build.ps1 -Bump major     # 2.1.7 -> 3.0.0
+```
+
+版本号保存在 `UmiOCR-data/about.json`，自增后会写回源码，产物与 Release 标签同步使用新版本。
+
+### 3. 打包并推送 GitHub Release
+
+```powershell
+# 构建 + 自动自增修订号 + 推包（一条命令完成）
+.\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release
+
+# 单独推包（不重新构建）
+.\scripts\release-gh.ps1 -Proxy http://127.0.0.1:7897
+
+# 指定标签 / 草稿 / 覆盖上传
+.\scripts\release-gh.ps1 -Tag v2.1.8-custom.1 -Draft
+.\scripts\release-gh.ps1 -SkipPack -Force
+```
+
+压缩包命名规则：`Umi-OCR_<Paddle|Rapid>_v<版本>_custom_<日期>.7z`，上传到本仓库的 Releases。
+
+### 4. 部署到本地使用目录
+
+```powershell
+# 构建后直接覆盖更新日常使用的那份（保留其 .settings 配置）
+.\scripts\build.ps1 -InstallTo 'D:\Tools\DailyToolSoftware\OCR\Umi-OCR_Paddle'
+```
+
+### 5. 清理
+
+```powershell
+.\scripts\clean.ps1              # 列出待删项，确认后清理
+.\scripts\clean.ps1 -DryRun      # 只预览
+.\scripts\clean.ps1 -KeepCache   # 保留下载缓存，只清产物
+```
+
+清理范围包括 `dist\`、`build-cache\`、运行环境目录、运行期配置与日志，不会删除任何源码文件。
+
+---
+
 ## 关于项目结构
 
-### 各仓库：
+### 上游仓库：
 
-- [主仓库](https://github.com/hiroi-sora/Umi-OCR) 👈
+- [主仓库](https://github.com/hiroi-sora/Umi-OCR)（本仓库的 fork 来源）
 - [插件库](https://github.com/hiroi-sora/Umi-OCR_plugins)
 - [Windows 运行库](https://github.com/hiroi-sora/Umi-OCR_runtime_windows)
 - [Linux 运行库](https://github.com/hiroi-sora/Umi-OCR_runtime_linux)
 
 ### 工程结构：
 
-`**` 后缀表示本仓库(`主仓库`)包含的内容。
+`**` 后缀表示本仓库包含的内容。
 
 ```
 Umi-OCR
-├─ Umi-OCR.exe
-├─ umi-ocr.sh
+├─ scripts **
+│  ├─ build.ps1        构建脚本
+│  ├─ release-gh.ps1   推包脚本
+│  └─ clean.ps1        清理脚本
+├─ Umi-OCR.exe         启动器（构建时从运行库仓库获取）
 └─ UmiOCR-data
    ├─ main.py **
-   ├─ version.py **
+   ├─ about.json **
    ├─ qt_res **
    │  └─ 项目qt资源，包括图标和qml源码
    ├─ py_src **
    │  └─ 项目python源码
    ├─ plugins
-   │  └─ 插件
+   │  └─ 插件（构建时下载）
    └─ i18n **
       └─ 翻译文件
 ```
 
 支持的离线OCR引擎：
 
-- [PaddleOCR-json](https://github.com/hiroi-sora/PaddleOCR-json)
+- [PaddleOCR-json](https://github.com/hiroi-sora/PaddleOCR-json)（默认）
 - [RapidOCR-json](https://github.com/hiroi-sora/RapidOCR-json)
 
 运行环境框架：
 
 - [PyStand](https://github.com/skywind3000/PyStand) 定制版
-
-## 构建项目
-
-请跳转下述仓库，完成对应平台的开发/运行环境部署。
-
-- [Windows](https://github.com/hiroi-sora/Umi-OCR_runtime_windows)
-- [Linux](https://github.com/hiroi-sora/Umi-OCR_runtime_linux)
 
 --- 
 
@@ -314,7 +380,7 @@ Umi-OCR
 | [Weng, Chia-Ling](https://hosted.weblate.org/user/ChiaLingWeng)                      | English, 繁體中文         |
 | [linzow](https://hosted.weblate.org/user/linzow)                                     | English, 繁體中文         |
 | [Marcos i](https://hosted.weblate.org/user/ultramarkorj9)                            | English, Português        |
-| [Eric Guo](https://hosted.weblate.org/user/qwedc001)                                 | English                   |
+| [Eric Guo](https://github.com/qwedc001)                                              | English                   |
 | [steven0081](https://hosted.weblate.org/user/steven0081)                             | English                   |
 | [Brandon Cagle](https://hosted.weblate.org/user/random4t4x14)                        | English                   |
 | [plum7x](https://hosted.weblate.org/user/plum7x)                                     | 繁體中文                  |
@@ -326,19 +392,16 @@ Umi-OCR
 | [Muhammadyusuf Kurbonov](https://hosted.weblate.org/user/muhammadyusuf.kurbonov2002) | Русский                   |
 | [தமிழ்நேரம்](https://hosted.weblate.org/user/TamilNeram/)                                | தமிழ்                       |
 
-如果有信息错误或人员缺漏，请在 [这个讨论](https://github.com/hiroi-sora/Umi-OCR/discussions/449) 中回复。
-
 ---
 
-## 赞助
+## 致谢
 
-Umi-OCR 项目主要由作者 [hiroi-sora](https://github.com/hiroi-sora) 用业余时间在开发和维护。如果您喜欢这款软件，欢迎赞助。
-
-- 国内用户可通过 [爱发电](https://afdian.com/a/hiroi-sora) 赞助作者。
+- 软件由 [hiroi-sora](https://github.com/hiroi-sora) 开发并维护，本项目仅为个人使用而做的自定义构建，遵循 [MIT 协议](LICENSE) ，保留了原始作者的版权声明。
+- 如果喜欢这款软件，欢迎到上游仓库 [hiroi-sora/Umi-OCR](https://github.com/hiroi-sora/Umi-OCR) 点 Star，或通过 [爱发电](https://afdian.com/a/hiroi-sora) 赞助原作者。
 
 ## Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=hiroi-sora/Umi-OCR&type=Date)](https://star-history.com/#hiroi-sora/Umi-OCR&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=xiaobailong/Umi-OCR&type=Date)](https://star-history.com/#xiaobailong/Umi-OCR&Date)
 
 ## [更新日志](CHANGE_LOG.md)
 

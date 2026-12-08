@@ -59,9 +59,7 @@ TabPage {
                 UrlList {
                     title: qsTr("发布地址")
                     urlList: [
-                        {text:"Github", url:"https://github.com/hiroi-sora/Umi-OCR/releases/latest"},
-                        {text:"Source Forge", url:"https://sourceforge.net/projects/umi-ocr"},
-                        {text:"Lanzou (蓝奏云)", url:"https://hiroi-sora.lanzoul.com/s/umi-ocr"},
+                        {text:"GitHub Releases", url:"https://github.com/xiaobailong/Umi-OCR/releases/latest"},
                     ]
                 }
                 UrlList {
