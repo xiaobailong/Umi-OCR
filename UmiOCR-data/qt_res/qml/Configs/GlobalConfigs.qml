@@ -92,7 +92,8 @@ Configs {
                     [1.5, "150%"],
                 ],
                 "onChanged": (val)=>{
-                    size_.scale = val
+                    // 用户设置作为基础缩放，最终缩放 = 用户设置 × 分辨率适配系数
+                    size_.baseScale = val
                 },
             },
             "opengl": {

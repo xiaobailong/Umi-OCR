@@ -34,9 +34,9 @@ Item {
 
     // 主窗口属性初始化
     Component.onCompleted: {
-        uiScale = calcUiScale(getPrimaryScreen()) // 先算界面缩放
-        if(mainWin.size_) // 应用界面缩放（避免初始化顺序问题，此处用赋值而非绑定）
-            mainWin.size_.scale = uiScale
+        uiScale = calcUiScale(getPrimaryScreen()) // 先算分辨率适配系数
+        if(mainWin.size_) // 只写入适配系数，最终缩放 = 用户设置(baseScale) × 适配系数
+            mainWin.size_.dpiScale = uiScale
         loadGeometry(true) // 恢复上次大小位置
         // 启动时可见
         const visi = !qmlapp.globalConfigs.getValue("window.startupInvisible")

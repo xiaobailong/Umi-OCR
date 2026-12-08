@@ -7,10 +7,13 @@ import QtQuick 2.15
 Item {
     // ========================= 【尺寸】 =========================
 
-    // 全局缩放值，适配分辨率
-    // 由 MainWindowManager 根据屏幕分辨率计算后写入（约 0.9~1.15），
+    // 用户设置的界面缩放（全局设置 → 界面与文字大小，对应配置 ui.scale）
+    property real baseScale: 1
+    // 分辨率适配系数，由 MainWindowManager 按屏幕分辨率计算后写入（约 0.9~1.15）
     // 只做温和缩放，避免在高分屏上界面过小、在低分屏上过大。
-    property real scale: 1
+    property real dpiScale: 1
+    // 最终缩放 = 用户设置 × 分辨率适配（保留用户手动设置的界面大小）
+    property real scale: baseScale * dpiScale
 
     // 行高
     // 主要文字
