@@ -11,10 +11,6 @@ PyStand_for_UmiOCR/build
 release
 release.py
 
-# 本地构建（build.ps1 产物与下载缓存）
-build-cache
-dist
-
 # 开发工具
 !dev-tools/i18n/release
 !dev-tools/i18n/*.exe
@@ -41,3 +37,33 @@ UmiOCR-data/temp_doc
 # 排除缓存
 **__pycache__**
 UmiOCR-data/i18n/_
+
+# =========================================================
+# 构建产物与运行期生成文件（不提交到仓库）
+# =========================================================
+
+# build.ps1 的下载缓存与打包产物
+build-cache/
+dist/
+
+# 运行环境（由构建脚本从官方运行库复制而来，体积大且非源码）
+UmiOCR-data/runtime/
+UmiOCR-data/site-packages*/
+UmiOCR-data/lib/
+
+# OCR 引擎插件（由构建脚本下载解压）
+UmiOCR-data/plugins/
+
+# 程序运行时生成的配置、日志与临时文件
+UmiOCR-data/.settings
+UmiOCR-data/.pre_settings
+UmiOCR-data/themes.json
+UmiOCR-data/logs/
+UmiOCR-data/temp/
+UmiOCR-data/temp_doc/
+UmiOCR-data/i18n/_/
+
+# 构建过程中可能产生的中间文件
+*.log
+*.tmp
+*.bak
