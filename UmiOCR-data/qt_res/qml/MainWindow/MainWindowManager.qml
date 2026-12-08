@@ -198,55 +198,72 @@ Item {
         qmlapp.globalConfigs.setValue("window.geometry", xywh, false, true)
         console.log("保存窗口位置", xywh)
     }
-    // 读取。isCheck==true时进行位置安全检查，避免窗口出现在屏幕外
+    // 判断窗口位置是否可见：窗口至少要有 120px 落在屏幕内，否则视为"跑到屏幕外"
+    function isPosVisible(x, y, w, h) {
+        const s = findScreen(x, y)
+        if(!s)
+            return false
+        const availW = screenW(s)
+        const availH = screenH(s)
+        if(!availW || !availH)
+            return false
+        const minVisible = 120
+        return x <= s.virtualX + availW - minVisible
+            && x >= s.virtualX - w + minVisible
+            && y <= s.virtualY + availH - minVisible
+            && y >= s.virtualY - h + minVisible
+    }
+
+    // 计算窗口在指定屏幕居中的坐标
+    function centerPos(w, h, s) {
+        if(!s)
+            s = getPrimaryScreen()
+        if(!s)
+            return [0, 0]
+        return [
+            Math.round(s.virtualX + (screenW(s) - w) / 2),
+            Math.round(s.virtualY + (screenH(s) - h) / 2)
+        ]
+    }
+
+    // 读取窗口尺寸与位置。
+    // isCheck==true 表示程序启动：此时一律居中显示（尺寸沿用历史记录，约束后）。
+    // isCheck==false 表示从托盘/截图后恢复：沿用历史位置，位置非法则居中。
     function loadGeometry(isCheck=false) {
         const primary = getPrimaryScreen()
         if(!primary) {
             console.log("未获取到屏幕信息，跳过窗口尺寸恢复")
             return
         }
-        // 历史记录
-        let xywh = qmlapp.globalConfigs.getValue("window.geometry")
-        xywh = (xywh === undefined || xywh === null) ? "" : String(xywh)
-        xywh = xywh.split(",")
-        if(xywh.length < 4 || xywh[0] === "") {
-            // 首次启动：按屏幕分辨率计算自适应尺寸，并居中显示
-            const size = calcDefaultSize(primary)
-            const w = size[0]
-            const h = size[1]
-            const availW = screenW(primary)
-            const availH = screenH(primary)
-            const x = Math.round(primary.virtualX + (availW - w) / 2)
-            const y = Math.round(primary.virtualY + (availH - h) / 2)
-            applyGeometry(x, y, w, h, primary)
-            console.log("未读取到窗口位置，使用自适应默认尺寸", x, y, w, h)
-            return
+        // 解析历史记录 "x,y,w,h"
+        let x = NaN, y = NaN, w = NaN, h = NaN
+        let raw = qmlapp.globalConfigs.getValue("window.geometry")
+        raw = (raw === undefined || raw === null) ? "" : String(raw)
+        const arr = raw.split(",")
+        if(arr.length >= 4 && arr[0] !== "") {
+            x = parseInt(arr[0])
+            y = parseInt(arr[1])
+            w = parseInt(arr[2])
+            h = parseInt(arr[3])
         }
-        for(let i=0; i<4; i++)
-            xywh[i] = parseInt(xywh[i])
-        let [x, y, w, h] = xywh
-        if(isNaN(x) || isNaN(y) || isNaN(w) || isNaN(h)) {
-            const size = calcDefaultSize(primary)
-            const availW = screenW(primary)
-            const availH = screenH(primary)
-            applyGeometry(
-                Math.round(primary.virtualX + (availW - size[0]) / 2),
-                Math.round(primary.virtualY + (availH - size[1]) / 2),
-                size[0], size[1], primary)
-            console.log("窗口位置记录非法，使用自适应默认尺寸", size)
-            return
+        const hasSize = !isNaN(w) && !isNaN(h) && w > 0 && h > 0
+        const hasPos = !isNaN(x) && !isNaN(y)
+        // 尺寸：历史记录合法则沿用（约束到屏幕合理范围），否则用自适应默认尺寸
+        const size = hasSize ? fitSize(w, h, primary) : calcDefaultSize(primary)
+        const cw = size[0]
+        const ch = size[1]
+        // 默认居中
+        let pos = centerPos(cw, ch, primary)
+        let cx = pos[0]
+        let cy = pos[1]
+        // 非启动场景（托盘恢复等）：位置合法则沿用
+        if(!isCheck && hasPos && isPosVisible(x, y, cw, ch)) {
+            const g = fitGeometry(x, y, cw, ch, findScreen(x, y))
+            cx = g[0]
+            cy = g[1]
         }
-        // 安全检查，避免窗口出现在屏幕外或尺寸过大
-        if(isCheck) {
-            const g = fitGeometry(x, y, w, h)
-            applyGeometry(g[0], g[1], g[2], g[3], g[4])
-            console.log("读取窗口位置（已约束）", g[0], g[1], g[2], g[3])
-            return
-        }
-        // 不检查时，仅限制尺寸上限，避免铺满屏幕
-        const g = fitGeometry(x, y, w, h, findScreen(x, y))
-        applyGeometry(g[0], g[1], g[2], g[3], g[4])
-        console.log("读取窗口位置", g[0], g[1], g[2], g[3])
+        applyGeometry(cx, cy, cw, ch, primary)
+        console.log(isCheck ? "启动居中" : "恢复窗口位置", cx, cy, cw, ch)
     }
     // 兼容旧接口：检查窗口位置，返回检查后的值
     function checkGeometry(x, y, w, h) {
@@ -265,6 +282,13 @@ Item {
     // 设置主窗口可见性。 false 隐藏， true 恢复。
     function setVisibility(flag) {
         if(flag) {
+            // 兜底：如果窗口跑到屏幕外（只露出一点或完全不可见），重新居中，避免"点开却找不到窗口"
+            if(!isPosVisible(mx, my, mw, mh)) {
+                const s = mScreen ? mScreen : getPrimaryScreen()
+                const pos = centerPos(mw, mh, s)
+                applyGeometry(pos[0], pos[1], mw, mh, s)
+                console.log("窗口在屏幕外，已重新居中", pos[0], pos[1])
+            }
             mainWin.visibility = Window.Windowed // 状态为可见
             mainWin.requestActivate() // 激活窗口
             mainWin.raise() // 弹到顶层
