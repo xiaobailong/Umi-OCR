@@ -100,6 +100,10 @@ SystemTrayIcon {
         }
 
         MenuItem {
+            text: qsTr("重置窗口位置")
+            onTriggered: qmlapp.mainWin.resetToCenter()
+        }
+        MenuItem {
             text: qsTr("打开主窗口")
             onTriggered: qmlapp.mainWin.setVisibility(true)
         }

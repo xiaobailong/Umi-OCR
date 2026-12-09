@@ -30,160 +30,6 @@ Item {
     property int absMaxH: 660 // 绝对最大高
     property real uiScale: 1 // 界面缩放系数，供 Size_ 使用
 
-    // ========================= 【实时边界约束】 =========================
-    // 目标：窗口在拖动 / 缩放过程中，任何时刻都不允许整块拖出屏幕，
-    // 也不允许任意一条边或一个角落跑到屏幕可见范围之外。
-    // 规则：
-    //   1. 窗口完整落在某块屏幕内 —— 放行（正常情况）。
-    //   2. 窗口跨越两块及以上屏幕 —— 视为跨屏拖动，只约束在所有屏幕的包围盒内，
-    //      保证多显示器下可以正常把窗口拖到另一块屏幕。
-    //   3. 其它（只与一块屏幕重叠、或完全没有重叠）—— 强制钳制进该屏幕（或最近屏幕），
-    //      尺寸超屏时按屏幕尺寸收小，避免整窗比屏幕还大。
-    property bool _clamping: false // 防止修正动作递归触发
-
-    // 两块矩形的重叠面积
-    function overlapArea(s, x, y, w, h) {
-        const x1 = Math.max(x, s.virtualX)
-        const y1 = Math.max(y, s.virtualY)
-        const x2 = Math.min(x + w, s.virtualX + s.width)
-        const y2 = Math.min(y + h, s.virtualY + s.height)
-        if(x2 <= x1 || y2 <= y1)
-            return 0
-        return (x2 - x1) * (y2 - y1)
-    }
-
-    // 返回完整包含该矩形的屏幕，没有则返回 null
-    function screenContaining(x, y, w, h) {
-        const list = Qt.application.screens
-        for(let i = 0, l = list.length; i < l; i++) {
-            const s = list[i]
-            if(x >= s.virtualX && y >= s.virtualY
-                && x + w <= s.virtualX + s.width
-                && y + h <= s.virtualY + s.height)
-                return s
-        }
-        return null
-    }
-
-    // 返回与矩形重叠面积最大的屏幕；完全没有重叠时返回最近的屏幕
-    function nearestScreen(x, y, w, h) {
-        const list = Qt.application.screens
-        let best = null
-        let bestArea = 0
-        for(let i = 0, l = list.length; i < l; i++) {
-            const a = overlapArea(list[i], x, y, w, h)
-            if(a > bestArea) {
-                bestArea = a
-                best = list[i]
-            }
-        }
-        if(best)
-            return best
-        const cx = x + w / 2
-        const cy = y + h / 2
-        let nearest = null
-        let nearestDis = Infinity
-        for(let i = 0, l = list.length; i < l; i++) {
-            const s = list[i]
-            const dx = Math.max(s.virtualX - cx, 0, cx - (s.virtualX + s.width))
-            const dy = Math.max(s.virtualY - cy, 0, cy - (s.virtualY + s.height))
-            const dis = dx * dx + dy * dy
-            if(dis < nearestDis) {
-                nearestDis = dis
-                nearest = s
-            }
-        }
-        return nearest
-    }
-
-    // 所有屏幕的包围盒 [x, y, w, h]
-    function screensBounds() {
-        const list = Qt.application.screens
-        if(!list || list.length === 0)
-            return null
-        let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity
-        for(let i = 0, l = list.length; i < l; i++) {
-            const s = list[i]
-            x1 = Math.min(x1, s.virtualX)
-            y1 = Math.min(y1, s.virtualY)
-            x2 = Math.max(x2, s.virtualX + s.width)
-            y2 = Math.max(y2, s.virtualY + s.height)
-        }
-        return [x1, y1, x2 - x1, y2 - y1]
-    }
-
-    // 把窗口几何钳制到一块矩形区域内（尺寸超区域时按区域收小）
-    function clampInto(x, y, w, h, sx, sy, sw, sh) {
-        if(!sw || !sh)
-            return [x, y, w, h]
-        if(w > sw)
-            w = sw
-        if(h > sh)
-            h = sh
-        x = Math.max(sx, Math.min(x, sx + sw - w))
-        y = Math.max(sy, Math.min(y, sy + sh - h))
-        return [Math.round(x), Math.round(y), Math.round(w), Math.round(h)]
-    }
-
-    // 实时校正窗口位置与尺寸，使其始终落在屏幕可见范围内
-    function clampWindow() {
-        if(_clamping)
-            return
-        // 只有普通窗口状态需要约束（最大化/全屏/最小化/隐藏由系统管理）
-        const vis = mainWin.visibility
-        if(vis === Window.Maximized || vis === Window.FullScreen
-            || vis === Window.Minimized || vis === Window.Hidden)
-            return
-        const x = mainWin.x
-        const y = mainWin.y
-        const w = mainWin.width
-        const h = mainWin.height
-        // 1. 完整落在某块屏幕内，无需处理
-        if(screenContaining(x, y, w, h))
-            return
-        // 统计重叠的屏幕数量
-        const list = Qt.application.screens
-        let hits = 0
-        for(let i = 0, l = list.length; i < l; i++) {
-            if(overlapArea(list[i], x, y, w, h) > 0)
-                hits++
-        }
-        let g
-        // 2. 跨屏拖动：只约束在所有屏幕的包围盒内
-        if(hits >= 2) {
-            const b = screensBounds()
-            g = b ? clampInto(x, y, w, h, b[0], b[1], b[2], b[3]) : [x, y, w, h]
-        }
-        // 3. 单屏 / 无重叠：强制钳回该屏幕（或最近屏幕）
-        else {
-            const s = nearestScreen(x, y, w, h)
-            g = s ? clampInto(x, y, w, h, s.virtualX, s.virtualY, s.width, s.height) : [x, y, w, h]
-        }
-        if(g[0] === x && g[1] === y && g[2] === w && g[3] === h)
-            return
-        _clamping = true
-        if(g[2] !== w)
-            mainWin.width = g[2]
-        if(g[3] !== h)
-            mainWin.height = g[3]
-        mainWin.x = g[0]
-        mainWin.y = g[1]
-        _clamping = false
-    }
-
-    // 窗口位置/尺寸变化时立即校正（拖动、缩放、贴边过程中都生效）
-    Connections {
-        target: mainWin
-        function onXChanged() { clampWindow() }
-        function onYChanged() { clampWindow() }
-        function onWidthChanged() { clampWindow() }
-        function onHeightChanged() { clampWindow() }
-        function onVisibilityChanged() {
-            if(mainWin.visibility === Window.Windowed)
-                Qt.callLater(clampWindow)
-        }
-    }
-
     // ========================= 【保存量】 =========================
 
     // 主窗口属性初始化
@@ -450,6 +296,26 @@ Item {
         else {
             mainWin.visibility = Window.Hidden
         }
+    }
+
+    // 把窗口重置到屏幕中央并显示。
+    // 用于窗口被拖到屏幕外（或不同分辨率的屏幕切换后位置失效）时，
+    // 从托盘菜单把窗口找回。
+    function resetToCenter() {
+        const s = mScreen ? mScreen : getPrimaryScreen()
+        if(!s) {
+            console.warn("未获取到屏幕信息，无法重置窗口位置")
+            return
+        }
+        // 尺寸同样约束到屏幕合理范围，避免历史尺寸超大时居中后仍有一部分在屏幕外
+        const size = fitSize(mw, mh, s)
+        const pos = centerPos(size[0], size[1], s)
+        applyGeometry(pos[0], pos[1], size[0], size[1], s)
+        // 确保窗口显示并置于最前
+        mainWin.visibility = Window.Windowed
+        mainWin.requestActivate()
+        mainWin.raise()
+        console.log("窗口位置已重置到屏幕中央", pos[0], pos[1])
     }
 
     // 关闭主窗口
