@@ -12,7 +12,7 @@
 
     自动处理：
       1. 结束目标目录内正在运行的程序与 OCR 引擎进程
-      2. 备份目标目录现有的配置文件（可回滚）
+      2. 备份目标目录现有的配置文件（可回滚），并清理历史备份（默认只保留最新 1 个）
       3. 覆盖部署程序本体，但保留 .settings / .pre_settings / themes.json
       4. 插件目录名与配置里的 ocr.api 对齐（否则插件参数会失效）
       5. 校验版本与关键配置项，输出结果
@@ -27,6 +27,10 @@
 .PARAMETER Force
     跳过确认提示，直接部署。
 
+.PARAMETER KeepBackup
+    配置备份保留数量，默认 1（只保留最新一次部署的备份，
+    更早的 *_config_backup_* 目录会被自动清理）。
+
 .EXAMPLE
     .\scripts\deploy.ps1
     .\scripts\deploy.ps1 -Force
@@ -37,11 +41,14 @@
 param(
     [string]$Target = 'D:\Tools\DailyToolSoftware\OCR\Umi-OCR_Paddle',
     [string]$Package = '',
+    [int]$KeepBackup = 1,
     [switch]$Force
 )
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+if ($KeepBackup -lt 1) { $KeepBackup = 1 }
 
 $Root    = Split-Path $PSScriptRoot -Parent
 $DistApp = Join-Path $Root 'dist\Umi-OCR'
@@ -172,6 +179,23 @@ try {
         }
     }
     Write-Ok "配置备份目录：$cfgBak"
+
+    # 清理历史备份，只保留最近 $KeepBackup 个
+    $bakParent = Split-Path $Target -Parent
+    $bakPrefix = '{0}_config_backup_' -f (Split-Path $Target -Leaf)
+    $allBaks = @(Get-ChildItem $bakParent -Directory -Filter "$bakPrefix*" -ErrorAction SilentlyContinue |
+                 Sort-Object LastWriteTime -Descending)
+    if ($allBaks.Count -gt $KeepBackup) {
+        $allBaks | Select-Object -Skip $KeepBackup | ForEach-Object {
+            try {
+                Remove-Item $_.FullName -Recurse -Force -ErrorAction Stop
+                Write-Host "    清理历史备份：$($_.Name)"
+            } catch {
+                Write-Host "    [警告] 历史备份删除失败：$($_.Name) - $($_.Exception.Message)" -ForegroundColor Yellow
+            }
+        }
+        Write-Ok "历史备份已清理（保留最近 $KeepBackup 个）"
+    }
 
     # ============================ 5. 部署 ============================
     Write-Step "部署程序本体"

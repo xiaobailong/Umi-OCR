@@ -38,6 +38,10 @@
 .PARAMETER NoPush
     只打包到项目根目录，不上传 GitHub（用于本地留存或手动上传）。
 
+.PARAMETER KeepOldPack
+    保留项目根目录下的历史发布包。默认打出新包后会自动删除旧的
+    Umi-OCR_*_custom_*.7z（只保留本次生成的包）。
+
 .PARAMETER CompressLevel
     7z 压缩等级 0-9，默认 1（快速打包，包体较大；追求小体积可用 5）。
 
@@ -47,6 +51,7 @@
 .EXAMPLE
     .\scripts\release-gh.ps1 -Proxy http://127.0.0.1:7897
     .\scripts\release-gh.ps1 -NoPush                        # 只打包到项目根目录
+    .\scripts\release-gh.ps1 -KeepOldPack                   # 保留根目录历史包（默认会清理）
     .\scripts\release-gh.ps1 -Tag v2.1.5-custom.1 -Draft -Proxy http://127.0.0.1:7897
     .\scripts\release-gh.ps1 -SkipPack -Tag v2.1.5-custom.1 -Force
 #>
@@ -61,6 +66,7 @@ param(
     [switch]$Prerelease,
     [switch]$SkipPack,
     [switch]$NoPush,
+    [switch]$KeepOldPack,
     [int]$CompressLevel = 1,
     [switch]$Force
 )
@@ -172,6 +178,22 @@ if ($SkipPack) {
     }
     $mb = [math]::Round((Get-Item $Asset).Length / 1MB, 1)
     Write-Ok ("打包完成：{0}（{1} MB，耗时 {2:N0}s）" -f (Split-Path $Asset -Leaf), $mb, $sw.Elapsed.TotalSeconds)
+
+    # 清理项目根目录下的历史发布包：打新包后只保留本次生成的包，
+    # 避免根目录堆积旧版本（如需保留可加 -KeepOldPack）。
+    if (-not $KeepOldPack) {
+        $assetPath = [IO.Path]::GetFullPath($Asset)
+        $oldPacks = Get-ChildItem $Root -Filter 'Umi-OCR_*_custom_*.7z' -File -ErrorAction SilentlyContinue |
+                    Where-Object { [IO.Path]::GetFullPath($_.FullName) -ne $assetPath }
+        foreach ($old in $oldPacks) {
+            try {
+                Remove-Item $old.FullName -Force -ErrorAction Stop
+                Write-Ok "已清理旧包：$($old.Name)"
+            } catch {
+                Write-Host "    [警告] 旧包删除失败：$($old.Name)（$($_.Exception.Message)）" -ForegroundColor Yellow
+            }
+        }
+    }
 }
 
 # ============================ 3. 推送 Release ============================

@@ -20,15 +20,19 @@
 
 .PARAMETER Bump
     构建前自增版本号并写回 UmiOCR-data\about.json：
-      none  —— 不自增（默认）
+      auto  —— 自动（默认）：需要打包（未加 -NoPack）时按 patch 自增，
+               纯调试构建（-NoPack）时不自增
+      none  —— 不自增
       patch —— 2.1.5 -> 2.1.6（修订号 +1）
       minor —— 2.1.5 -> 2.2.0（次版本 +1，修订号清零）
       major —— 2.1.5 -> 3.0.0（主版本 +1，次版本与修订号清零）
-    配合 -Release 使用时，若未显式指定 -Bump，则默认按 patch 自增。
     自增会修改源码文件 about.json，构建后请自行提交。
 
 .PARAMETER Release
-    构建完成后，自动打包并推送 GitHub Release（调用 scripts\release-gh.ps1）。
+    （保留兼容）推送 GitHub Release。现在默认就会推送，该参数不再需要。
+
+.PARAMETER NoRelease
+    只打包到项目根目录，不推送 GitHub Release。默认是推送，不能跳过。
 
 .PARAMETER ReleaseTag
     推包使用的 tag，默认 v<版本号>-custom.<日期>，如 v2.1.6-custom.20261208。
@@ -48,18 +52,22 @@
     - 不删除目标目录里用户额外添加的文件
 
 .PARAMETER NoPack
-    跳过打包。默认构建完成后会自动打成 7z 放到项目根目录
+    跳过打包。默认构建完成后会自动打成 7z 放到项目根目录并推送 GitHub Release
     （文件名 Umi-OCR_<Paddle|Rapid>_v<版本>_custom_<日期>.7z），
     只在需要快速构建调试时使用。
 
+.PARAMETER KeepOldPack
+    保留项目根目录下的历史发布包。默认打出新包后会自动删除旧的
+    Umi-OCR_*_custom_*.7z（只保留本次生成的包）。
+
 .EXAMPLE
-    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897                   # 构建 + 打包到项目根目录
+    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897                   # 构建 + 打包 + 推送 Release（默认）
     .\scripts\build.ps1 -Engine rapid -Clean
-    .\scripts\build.ps1 -NoPack                                        # 只构建，不打包
-    .\scripts\build.ps1 -Bump patch                                    # 2.1.5 -> 2.1.6 后构建
+    .\scripts\build.ps1 -NoPack                                        # 只构建，不打包不推送
+    .\scripts\build.ps1 -NoRelease                                     # 构建 + 打包，不推送
+    .\scripts\build.ps1 -Bump patch                                    # 指定自增级别后构建
     .\scripts\build.ps1 -InstallTo 'D:\Tools\DailyToolSoftware\OCR\Umi-OCR_Paddle'
-    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release          # 自动 patch 自增 + 打包 + 推包
-    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Release -Bump minor
+    .\scripts\build.ps1 -Proxy http://127.0.0.1:7897 -Bump minor       # 次版本自增 + 打包 + 推包
 
 .NOTES
     首次构建约需下载 160 MB（paddle）/ 130 MB（rapid），请确保网络可用。
@@ -70,13 +78,15 @@ param(
     [string]$Engine = 'paddle',
     [string]$Proxy = '',
     [switch]$Clean,
-    [ValidateSet('none', 'patch', 'minor', 'major')]
-    [string]$Bump = 'none',
-    [switch]$Release,
+    [ValidateSet('auto', 'none', 'patch', 'minor', 'major')]
+    [string]$Bump = 'auto',
+    [switch]$Release,   # 兼容旧写法；推送已默认开启
+    [switch]$NoRelease, # 只打包、不推送
     [string]$ReleaseTag = '',
     [string]$ReleaseRepo = '',
     [switch]$ReleaseForce,
     [switch]$NoPack,
+    [switch]$KeepOldPack,
     [string]$InstallTo = ''
 )
 
@@ -165,8 +175,12 @@ Write-Ok "工作目录：$Root"
 # 产出的程序与 Release tag 都会使用新版本号。
 $AboutJson = Join-Path $Root 'UmiOCR-data/about.json'
 $bumpPart = $Bump
-# 发布构建未显式指定时，默认自增修订号，避免同版本重复发布
-if ($bumpPart -eq 'none' -and $Release) { $bumpPart = 'patch' }
+# auto（默认）：产物要打包/发布时自增修订号，避免覆盖上一版压缩包、同版本重复发布；
+#   纯调试构建（-NoPack）不改版本号。
+# 显式传入 none 时始终不自增。
+if ($bumpPart -eq 'auto') {
+    $bumpPart = if ($NoPack) { 'none' } else { 'patch' }
+}
 
 if ($bumpPart -ne 'none') {
     Write-Step "自增版本号（$bumpPart）"
@@ -205,7 +219,7 @@ if ($bumpPart -ne 'none') {
     Write-Step "版本号"
     if (Test-Path $AboutJson) {
         $cur = Get-Content $AboutJson -Raw -Encoding UTF8 | ConvertFrom-Json
-        Write-Ok "保持当前版本：$($cur.version.major).$($cur.version.minor).$($cur.version.patch)（如需自增请加 -Bump patch）"
+        Write-Ok "保持当前版本：$($cur.version.major).$($cur.version.minor).$($cur.version.patch)（不自增）"
     }
 }
 
@@ -396,22 +410,23 @@ if ($InstallTo) {
     Write-Host ""
 }
 
-# ============================ 5. 打包（默认）与推送 GitHub Release（可选） ============================
-# 构建完成后默认把产物打成 7z 放到项目根目录；加 -Release 则同时上传 GitHub。
-# 不需要打包时加 -NoPack。
+# ============================ 5. 打包并推送 GitHub Release（默认） ============================
+# 构建完成后默认把产物打成 7z 放到项目根目录，并上传到 GitHub Release。
+# 只在需要快速调试时用 -NoPack（不打包不推送）或 -NoRelease（打包但不推送）。
 if (-not $NoPack) {
     $releaseScript = Join-Path $PSScriptRoot 'release-gh.ps1'
     if (-not (Test-Path $releaseScript)) { throw "未找到打包脚本：$releaseScript" }
     $releaseArgs = @{ Proxy = $Proxy }
-    if ($Release) {
-        if ($ReleaseTag)   { $releaseArgs.Tag   = $ReleaseTag }
-        if ($ReleaseRepo)  { $releaseArgs.Repo  = $ReleaseRepo }
-        if ($ReleaseForce) { $releaseArgs.Force = $true }
-        Write-Step "打包并推送 GitHub Release"
-    } else {
-        # 默认只打包到项目根目录，不上传
+    if ($ReleaseTag)   { $releaseArgs.Tag   = $ReleaseTag }
+    if ($ReleaseRepo)  { $releaseArgs.Repo  = $ReleaseRepo }
+    if ($ReleaseForce) { $releaseArgs.Force = $true }
+    if ($KeepOldPack)  { $releaseArgs.KeepOldPack = $true }
+    if ($NoRelease) {
+        # 显式关闭推送：只打包到项目根目录
         $releaseArgs.NoPush = $true
-        Write-Step "打包到项目根目录"
+        Write-Step "打包到项目根目录（-NoRelease，不推送）"
+    } else {
+        Write-Step "打包并推送 GitHub Release"
     }
     & $releaseScript @releaseArgs
     if (-not $?) { throw "打包/推包失败。" }
