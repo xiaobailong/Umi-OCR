@@ -4,6 +4,7 @@ Temp
 build
 PyStand_for_UmiOCR/build
 .vscode
+.idea/
 *.exe
 *.txt
 
