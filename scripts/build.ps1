@@ -51,6 +51,15 @@
     - 插件目录名自动对齐配置里的 ocr.api（如 win7_x64_PaddleOCR-json_v141 -> win7_x64_PaddleOCR-json）
     - 不删除目标目录里用户额外添加的文件
 
+.PARAMETER LocalBuildDir
+    本地构建资源目录，默认 D:\Tools\DailyToolSoftware\OCR\Umi-OCR-Build。
+    目录内按下载文件名存放以下压缩包（存在即优先复用）：
+      - Umi-OCR_runtime_win7_x64.zip（Python runtime + PySide2）
+      - main.zip（Umi-OCR_runtime_windows 启动器仓库）
+      - win7_x64_PaddleOCR-json_v141.7z / win7_x64_RapidOCR-json.7z（OCR 引擎插件）
+    构建时优先使用 build-cache 缓存；缓存不存在或大小不一致时直接复用该目录下的本地文件；
+    两者都没有才走网络下载（大文件自动多线程分片下载）。
+
 .PARAMETER NoPack
     跳过打包。默认构建完成后会自动打成 7z 放到项目根目录并推送 GitHub Release
     （文件名 Umi-OCR_<Paddle|Rapid>_v<版本>_custom_<日期>.7z），
@@ -87,7 +96,8 @@ param(
     [switch]$ReleaseForce,
     [switch]$NoPack,
     [switch]$KeepOldPack,
-    [string]$InstallTo = ''
+    [string]$InstallTo = '',
+    [string]$LocalBuildDir = 'D:\Tools\DailyToolSoftware\OCR\Umi-OCR-Build'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -106,12 +116,14 @@ $RuntimeRepoUrl = 'https://github.com/hiroi-sora/Umi-OCR_runtime_windows/archive
 
 $EngineMap = @{
     paddle = @{
-        Name = 'win7_x64_PaddleOCR-json'
-        Url  = 'https://github.com/hiroi-sora/Umi-OCR_plugins/releases/download/2.0.0/win7_x64_PaddleOCR-json_v141.7z'
+        Name      = 'win7_x64_PaddleOCR-json'
+        LocalName = 'win7_x64_PaddleOCR-json_v141.7z'
+        Url       = 'https://github.com/hiroi-sora/Umi-OCR_plugins/releases/download/2.0.0/win7_x64_PaddleOCR-json_v141.7z'
     }
     rapid  = @{
-        Name = 'win7_x64_RapidOCR-json'
-        Url  = 'https://github.com/hiroi-sora/Umi-OCR_plugins/releases/download/2.0.0/win7_x64_RapidOCR-json.7z'
+        Name      = 'win7_x64_RapidOCR-json'
+        LocalName = 'win7_x64_RapidOCR-json.7z'
+        Url       = 'https://github.com/hiroi-sora/Umi-OCR_plugins/releases/download/2.0.0/win7_x64_RapidOCR-json.7z'
     }
 }
 $EngineInfo = $EngineMap[$Engine]
@@ -126,16 +138,154 @@ function Write-Ok($msg) {
     Write-Host "    [OK] $msg" -ForegroundColor Green
 }
 
-# 下载文件（带缓存，支持断点续传与代理）
-function Get-RemoteFile([string]$Url, [string]$OutFile) {
+# 为 Start-Process 构造参数时给含空格/引号的值加引号
+function ConvertTo-QuotedArg([string]$Value) {
+    if ($Value -match '[\s"]') {
+        return '"' + ($Value -replace '"', '\"') + '"'
+    }
+    return $Value
+}
+
+# 通过 HEAD 请求获取远端文件大小（跟随重定向，取最后一个 Content-Length）
+function Get-RemoteFileSize([string]$Url, [string]$Proxy) {
+    $headArgs = @('-sIL', '--fail', '--retry', '2', '--connect-timeout', '20', $Url)
+    if ($Proxy) { $headArgs = @('--proxy', $Proxy) + $headArgs }
+    $headers = & curl.exe @headArgs 2>$null
+    $len = [int64]0
+    foreach ($line in $headers) {
+        if ($line -match '(?i)^content-length:\s*(\d+)') { $len = [int64]$Matches[1] }
+    }
+    return $len
+}
+
+# 多线程分片下载：每个分片一个 curl 进程，通过 HTTP Range 并行下载后合并
+function Invoke-MultiThreadDownload([string]$Url, [string]$OutFile, [int64]$TotalSize, [int]$Threads, [string]$Proxy) {
+    if ($Threads -lt 1) { $Threads = 1 }
+    $curlExe = (Get-Command curl.exe).Source
+    $chunk = [math]::Ceiling($TotalSize / $Threads)
+    $items = @()
+    $idx = 0
+    for ($start = [int64]0; $start -lt $TotalSize; $start += $chunk) {
+        $end = [math]::Min($TotalSize - 1, $start + $chunk - 1)
+        $part = "$OutFile.part$idx"
+        $argList = @('-L', '--fail', '--silent', '--show-error', '--retry', '3', '--retry-delay', '2', '--connect-timeout', '20')
+        if ($Proxy) { $argList += @('--proxy', $Proxy) }
+        $argList += @('-r', "$start-$end", '-o', $part, $Url)
+        $argStr = ($argList | ForEach-Object { ConvertTo-QuotedArg $_ }) -join ' '
+        $proc = Start-Process -FilePath $curlExe -ArgumentList $argStr -NoNewWindow -PassThru
+        $items += @{
+            Proc = $proc
+            Part = $part
+            Expected = ($end - $start + 1)
+        }
+        $idx++
+    }
+
+    $lastPrint = [DateTime]::MinValue
+    while ($true) {
+        $running = $false
+        foreach ($it in $items) {
+            if (-not $it.Proc.HasExited) { $running = $true; break }
+        }
+        if (-not $running) { break }
+        if (([DateTime]::Now - $lastPrint).TotalMilliseconds -ge 1000) {
+            $done = [int64]0
+            foreach ($it in $items) {
+                if (Test-Path $it.Part) { $done += (Get-Item $it.Part).Length }
+            }
+            $pct = [math]::Round($done * 100.0 / $TotalSize, 1)
+            Write-Host "`r    多线程下载中：$pct% ($([math]::Round($done/1MB,1)) / $([math]::Round($TotalSize/1MB,1)) MB)  " -NoNewline
+            $lastPrint = [DateTime]::Now
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    Write-Host ""
+
+    $ok = $true
+    foreach ($it in $items) {
+        $it.Proc.WaitForExit()
+        if ($it.Proc.ExitCode -ne 0 -or -not (Test-Path $it.Part) -or (Get-Item $it.Part).Length -ne $it.Expected) {
+            $ok = $false
+            break
+        }
+    }
+    if (-not $ok) {
+        foreach ($it in $items) {
+            if (Test-Path $it.Part) { Remove-Item $it.Part -Force -ErrorAction SilentlyContinue }
+        }
+        return $false
+    }
+
+    # 按分片顺序合并成完整文件
+    $outStream = [IO.File]::Open($OutFile, [IO.FileMode]::Create, [IO.FileAccess]::Write)
+    try {
+        foreach ($it in $items) {
+            $inStream = [IO.File]::OpenRead($it.Part)
+            try { $inStream.CopyTo($outStream, 1MB) } finally { $inStream.Close() }
+            Remove-Item $it.Part -Force -ErrorAction SilentlyContinue
+        }
+    } finally {
+        $outStream.Close()
+    }
+    return $true
+}
+
+# 下载文件（带缓存；优先本地文件，其次多线程分片下载，最后单线程断点续传）
+function Get-RemoteFile([string]$Url, [string]$OutFile, [string]$LocalFallback = '', [int]$Threads = 8) {
+    $minValidSize = 100KB  # 小于该值视为无效/残留文件（main.zip 约 680KB）
+
+    # 清理上次中断残留的分片临时文件
+    Get-ChildItem -Path "$OutFile.part*" -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+
+    # 1) 项目缓存存在且有效则直接使用
     if (Test-Path $OutFile) {
         $size = (Get-Item $OutFile).Length
-        if ($size -gt 1024) {
-            Write-Ok "使用缓存 $([IO.Path]::GetFileName($OutFile)) ($([math]::Round($size/1MB,1)) MB)"
-            return
+        if ($size -gt $minValidSize) {
+            # 若配置了本地兜底文件且缓存大小与其不一致，视为缓存不完整，改走本地文件
+            $sizeMatches = $true
+            if ($LocalFallback -and (Test-Path $LocalFallback)) {
+                $localSize = (Get-Item $LocalFallback).Length
+                if ($localSize -gt $minValidSize -and $size -ne $localSize) { $sizeMatches = $false }
+            }
+            if ($sizeMatches) {
+                Write-Ok "使用缓存 $([IO.Path]::GetFileName($OutFile)) ($([math]::Round($size/1MB,1)) MB)"
+                return
+            }
         }
         Remove-Item $OutFile -Force
     }
+
+    # 2) 项目无缓存时，尝试直接复用本地指定路径的文件
+    if ($LocalFallback -and (Test-Path $LocalFallback)) {
+        $localSize = (Get-Item $LocalFallback).Length
+        if ($localSize -gt $minValidSize) {
+            Copy-Item -Path $LocalFallback -Destination $OutFile -Force
+            Write-Ok "复用本地文件 $LocalFallback ($([math]::Round($localSize/1MB,1)) MB) -> 缓存"
+            return
+        }
+    }
+
+    # 3) 本地也没有，走网络下载
+    $totalSize = Get-RemoteFileSize $Url $Proxy
+    if ($totalSize -ge 4MB) {
+        Write-Host "    下载 $Url （$([math]::Round($totalSize/1MB,1)) MB，$Threads 线程）"
+        $multiOk = $false
+        try {
+            $multiOk = Invoke-MultiThreadDownload $Url $OutFile $totalSize $Threads $Proxy
+        } catch {
+            Write-Host "    多线程下载异常：$($_.Exception.Message)" -ForegroundColor Yellow
+            $multiOk = $false
+        }
+        if ($multiOk -and (Test-Path $OutFile) -and (Get-Item $OutFile).Length -eq $totalSize) {
+            $size = (Get-Item $OutFile).Length
+            Write-Ok "下载完成 $([IO.Path]::GetFileName($OutFile)) ($([math]::Round($size/1MB,1)) MB)"
+            return
+        }
+        Write-Host "    多线程下载失败，回退到单线程断点续传..." -ForegroundColor Yellow
+        if (Test-Path $OutFile) { Remove-Item $OutFile -Force -ErrorAction SilentlyContinue }
+    }
+
     $curlArgs = @('-L', '--fail', '--retry', '3', '--retry-delay', '2', '-C', '-', '-o', $OutFile, $Url)
     if ($Proxy) {
         $curlArgs = @('--proxy', $Proxy) + $curlArgs
@@ -224,17 +374,22 @@ if ($bumpPart -ne 'none') {
 }
 
 # ============================ 1. 下载运行库与启动器 ============================
+# 本地资源目录（存在同名文件时优先复用，避免每次构建重复下载）
+$LocalRuntimeZip    = Join-Path $LocalBuildDir 'Umi-OCR_runtime_win7_x64.zip'
+$LocalRuntimeRepoZip = Join-Path $LocalBuildDir 'main.zip'
+$LocalEngineZip     = Join-Path $LocalBuildDir $EngineInfo.LocalName
+
 Write-Step "下载运行库（Python runtime + PySide2）"
 $RuntimeZip = Join-Path $CacheDir "Umi-OCR_runtime_win7_x64_$RuntimeVersion.zip"
-Get-RemoteFile $RuntimeZipUrl $RuntimeZip
+Get-RemoteFile $RuntimeZipUrl $RuntimeZip $LocalRuntimeZip
 
 Write-Step "下载启动器仓库（Umi-OCR.exe / 7zr 工具）"
 $RuntimeRepoZip = Join-Path $CacheDir 'Umi-OCR_runtime_windows_main.zip'
-Get-RemoteFile $RuntimeRepoUrl $RuntimeRepoZip
+Get-RemoteFile $RuntimeRepoUrl $RuntimeRepoZip $LocalRuntimeRepoZip
 
 Write-Step "下载 OCR 引擎插件：$Engine"
 $EngineZip = Join-Path $CacheDir "$($EngineInfo.Name).7z"
-Get-RemoteFile $EngineInfo.Url $EngineZip
+Get-RemoteFile $EngineInfo.Url $EngineZip $LocalEngineZip
 
 # ============================ 2. 解压 ============================
 Write-Step "解压运行库"

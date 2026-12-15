@@ -21,6 +21,8 @@ Item {
 
     // 只读信息
     property int hideTB: 0 // 0为不隐藏，1为隐藏上边，2为隐藏下边
+    // 分割线比例（用于窗口跨屏/缩放时保持上下比例，避免误触发隐藏）
+    property real splitRatio: 0.5
 
     // ===============================================================
     id: doubleCC
@@ -35,6 +37,7 @@ Item {
 
         property alias hideHeight: doubleCC.hideHeight
         property alias splitterY: splitter.y // 分割线当前位置
+        property bool userDragging: splitterMouseArea.pressed // 是否正在被用户拖拽
         property bool isInitialized: false // 当前是否初始化完毕
         Component.onCompleted: { // 初始化分割线位置
             if(parent.initSplitterY <= 0)
@@ -63,12 +66,8 @@ Item {
             }
         }
         // 检查上下隐藏
-        function toHide(isHeightChanged = false){
+        function toHide(){
             if(!isInitialized) return // 防止初始化完成之前自动触发
-            if(isHeightChanged && doubleCC.hideTB === 2) { // 总体高改变时下吸附
-                splitterY = height - splitter.height
-                return
-            }
             if(splitterY+splitter.height > (height - hideHeight)){ // 隐藏下边
                 topContainer.visible = true
                 bottomContainer.visible = false
@@ -108,10 +107,35 @@ Item {
                 splitterY = height * parent.initSplitterY
             else
                 splitterY = parent.initSplitterY
+            if(height > 0)
+                doubleCC.splitRatio = splitterY / height
         }
-        // 拖拽分割线，或者调整整体宽度，都会触发检查隐藏
-        onSplitterYChanged: toHide()
-        onHeightChanged: toHide(true)
+        // 窗口高度变化（拖拽缩放、跨屏移动等）：保持隐藏状态或上下比例，不因绝对像素位置失效而误隐藏面板
+        function onHeightResize() {
+            if(!isInitialized || height <= 0) return
+            if(doubleCC.hideTB === 1) { // 保持隐藏上边
+                splitterY = 0
+                return
+            }
+            if(doubleCC.hideTB === 2) { // 保持隐藏下边
+                splitterY = height - splitter.height
+                return
+            }
+            // 两侧都显示时，按原比例还原分割线，并把位置限制在两侧都不隐藏的区间内
+            const minY = hideHeight
+            const maxY = Math.max(minY, height - splitter.height - hideHeight)
+            let ty = Math.round(doubleCC.splitRatio * height)
+            ty = Math.max(minY, Math.min(maxY, ty))
+            splitterY = ty
+            toHide()
+        }
+        // 拖拽分割线时记录比例并检查隐藏
+        onSplitterYChanged: {
+            if(userDragging && height > 0)
+                doubleCC.splitRatio = splitterY / height
+            toHide()
+        }
+        onHeightChanged: onHeightResize()
 
         // 上容器
         Item{

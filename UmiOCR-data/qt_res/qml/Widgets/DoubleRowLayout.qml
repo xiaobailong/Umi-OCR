@@ -21,6 +21,8 @@ Item {
 
     // 只读信息
     property int hideLR: 0 // 0为不隐藏，1为隐藏左边，2为隐藏右边
+    // 分割线比例（用于窗口跨屏/缩放时保持左右比例，避免误触发隐藏）
+    property real splitRatio: 0.5
 
     // ===============================================================
     id: doubleCC
@@ -35,6 +37,7 @@ Item {
 
         property alias hideWidth: doubleCC.hideWidth
         property alias splitterX: splitter.x // 分割线当前位置
+        property bool userDragging: splitterMouseArea.pressed // 是否正在被用户拖拽
         property bool isInitialized: false // 当前是否初始化完毕
         Component.onCompleted: { // 初始化分割线位置
             if(parent.initSplitterX <= 0)
@@ -63,12 +66,8 @@ Item {
             }
         }
         // 检查左右隐藏
-        function toHide(isWidthChanged = false){
+        function toHide(){
             if(!isInitialized) return // 防止初始化完成之前自动触发
-            if(isWidthChanged && doubleCC.hideLR === 2) { // 总体宽度改变时右吸附
-                splitterX = width - splitter.width
-                return
-            }
             if(splitterX+splitter.width > (width - hideWidth)){ // 隐藏右边
                 leftContainer.visible = true
                 rightContainer.visible = false
@@ -108,10 +107,35 @@ Item {
                 splitterX = width * parent.initSplitterX - size_.spacing * 2
             else
                 splitterX = parent.initSplitterX
+            if(width > 0)
+                doubleCC.splitRatio = splitterX / width
         }
-        // 拖拽分割线，或者调整整体宽度，都会触发检查隐藏
-        onSplitterXChanged: toHide()
-        onWidthChanged: toHide(true)
+        // 窗口宽度变化（拖拽缩放、跨屏移动等）：保持隐藏状态或左右比例，不因绝对像素位置失效而误隐藏面板
+        function onWidthResize() {
+            if(!isInitialized || width <= 0) return
+            if(doubleCC.hideLR === 1) { // 保持隐藏左边
+                splitterX = 0
+                return
+            }
+            if(doubleCC.hideLR === 2) { // 保持隐藏右边
+                splitterX = width - splitter.width
+                return
+            }
+            // 两侧都显示时，按原比例还原分割线，并把位置限制在两侧都不隐藏的区间内
+            const minX = hideWidth
+            const maxX = Math.max(minX, width - splitter.width - hideWidth)
+            let tx = Math.round(doubleCC.splitRatio * width)
+            tx = Math.max(minX, Math.min(maxX, tx))
+            splitterX = tx
+            toHide()
+        }
+        // 拖拽分割线时记录比例并检查隐藏
+        onSplitterXChanged: {
+            if(userDragging && width > 0)
+                doubleCC.splitRatio = splitterX / width
+            toHide()
+        }
+        onWidthChanged: onWidthResize()
         // 左容器
         Item{
             id: leftContainer
